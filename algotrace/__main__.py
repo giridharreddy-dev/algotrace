@@ -13,11 +13,12 @@ def main():
     serve = sub.add_parser("serve", help="Start the browser lab on 127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     listing = sub.add_parser("list", help="List algorithm identifiers and categories")
-    listing.add_argument("--category", choices=("all", "sort", "search", "array"), default="all")
+    listing.add_argument("--category", choices=("all", "sort", "search", "array", "ai"), default="all")
     run = sub.add_parser("run", help="Print a JSON result and trace")
     run.add_argument("algorithm", choices=CATALOG)
     run.add_argument("--values", default="12,7,19,3,15,8,2,11")
     run.add_argument("--target", type=int, help="Search target, two-sum target, window size, or rotation positions")
+    run.add_argument("--grid", help="AI grid preset (trap, weighted, maze, open, blocked) or JSON object")
     run.add_argument("--compare", action="store_true", help="Compare all 14 sorts on this input")
     args = parser.parse_args()
     if args.command == "list":
@@ -28,8 +29,12 @@ def main():
     if args.command == "run":
         try:
             values = [] if not args.values.strip() else [int(part.strip()) for part in args.values.split(",")]
-            result = compare_sorts(values) if args.compare else run_algorithm(args.algorithm, values, args.target)
-        except ValueError as error:
+            grid = None
+            if args.grid:
+                stripped = args.grid.strip()
+                grid = json.loads(stripped) if stripped.startswith("{") else stripped
+            result = compare_sorts(values) if args.compare else run_algorithm(args.algorithm, values, args.target, grid=grid)
+        except (ValueError, json.JSONDecodeError) as error:
             parser.error(str(error))
         print(json.dumps(result, indent=2))
         return

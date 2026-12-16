@@ -1,14 +1,14 @@
 # AlgoTrace
 
-**See why code works.** A local Python lab with **32 algorithms**: 8 searches, 14 sorts and 10 array techniques, including dynamic programming.
+**See why code works.** A Python and Pyodide algorithm lab with **36 algorithms**: 8 searches, 14 sorts, 10 array techniques (including dynamic programming), and 4 AI grid search algorithms (`A*`, Greedy Best-First, Hill Climbing, and BFS).
 
 ![AlgoTrace browser lab](docs/screenshot.jpg)
 
 ## What you can do
 
-- Search and filter a catalog of 32 algorithms by category or name. See [the complete catalog](docs/ALGORITHMS.md).
-- Step through quicksort, heapsort, radix sort, Fibonacci search, Kadane's algorithm, two sum, sliding windows, LIS and more.
-- Inspect array snapshots, active indices, search intervals, pseudocode, operation counters and auxiliary working state such as DP tables.
+- Search and filter a catalog of 36 algorithms by category or name. See [the complete catalog](docs/ALGORITHMS.md).
+- Step through quicksort, heapsort, radix sort, Fibonacci search, Kadane's algorithm, two sum, sliding windows, LIS, and AI grid searches (`A*`, Greedy Best-First, Hill Climbing, and BFS).
+- Inspect array snapshots, interactive 2D pathfinding grids (walls, cost-6 terrain, frontier, explored set, `f = g + h` scores), active indices, search intervals, pseudocode, operation counters and auxiliary working state.
 - Play, pause, scrub or reverse through a recorded trace.
 - Turn on **Prediction mode** to answer before revealing comparisons and swaps, with first-answer feedback and separate skip counts.
 - Build a **two-sort comparison** with synchronized playback, a shared input and value scale, and final-frame holding for the shorter trace.
@@ -20,6 +20,8 @@
 
 ## Run in a browser
 
+Live GitHub Pages demo: **https://giridharreddy-dev.github.io/algotrace/**
+
 The GitHub Pages edition runs the same Python algorithm source in a Web Worker using a self-hosted Pyodide runtime. A first run downloads the Python/WebAssembly runtime; after that, calculations run inside the browser. No Python API server, API key, or login is needed. This browser edition needs an initial network load and does not replace the original offline local-server workflow.
 
 Build the browser edition with Node.js and Python available:
@@ -29,7 +31,7 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-The output is `dist-browser/`. The GitHub Pages workflow runs the existing Python tests, builds the browser edition, and deploys after pushes to main. The CLI and local server below remain unchanged.
+The output is `dist-browser/`. The GitHub Pages workflow runs the Python and JavaScript tests, builds the browser edition, and deploys after pushes to `main`. The CLI and local server below remain unchanged.
 
 ## Run on Windows
 
@@ -71,6 +73,7 @@ All searches except linear search require ascending input. Sort explicitly befor
 - **Two sum:** use `2, 7, 11, 15` with target sum 9. The pair is at indices 0 and 1.
 - **Fixed window:** use `1, 2, 3, 4` with window size 2. The best sum is 7 at indices 2–3.
 - **Rotation:** use `1, 2, 3, 4, 5` with positions 2. The result is `[4, 5, 1, 2, 3]`; negative positions rotate left.
+- **AI Grid Search (`A*` vs Hill Climbing vs BFS):** choose **AI search · 4**, pick **U-trap · local minimum** to see Hill Climbing get trapped while `A*` routes around obstacles, or pick **Weighted terrain** to compare `A*` (`cost 11`) against unweighted BFS and Greedy Best-First (`cost 27`). Click grid cells to paint walls, cost-6 terrain, Start (`S`), or Goal (`G`).
 
 ## Prediction mode
 
@@ -119,6 +122,9 @@ python -m algotrace run binary --values "1,3,5,7,9" --target 7
 python -m algotrace run merge --values "12,7,19,3,15,8,2,11"
 python -m algotrace run bubble --values "3,2,1" --compare
 python -m algotrace list --category array
+python -m algotrace list --category ai
+python -m algotrace run a_star --grid weighted
+python -m algotrace run hill_climbing --grid trap
 python -m algotrace run lis --values "10,9,2,5,3,7,101,18"
 python -m algotrace run sliding_window --values "1,2,3,4" --target 2
 python -m algotrace run rotate --values "1,2,3,4,5" --target -2
@@ -148,28 +154,33 @@ Tests cover seeded comparisons with Python's sorted output, searches against ref
 algotrace/
   algorithms.py     # Pure algorithm implementations and trace recorder
   extra.py          # Additional search, sort and array/DP implementations
+  ai_search.py      # 2D grid AI search algorithms (A*, Greedy BFS, Hill Climbing, BFS)
   server.py         # Small loopback-only HTTP and JSON interface
   __main__.py       # Command-line entry point
   web/
     index.html      # Browser lab
-    style.css       # Responsive layout
-    app.js          # Playback, input, comparison and notes
-    learning.mjs    # Pure prediction, preset and paired-frame helpers
-tests/              # Standard-library unittest suite
-docs/               # Screenshot, learning guide and verification
+    style.css       # Responsive layout and 2D grid styling
+    app.js          # Playback, grid editor, input, comparison and notes
+    learning.mjs    # Pure prediction, preset, grid preset and paired-frame helpers
+browser/
+  browser-api.mjs   # Web Worker client for the static browser build
+  build-pages.mjs   # Builds dist-browser/ with self-hosted Pyodide
+  engine-worker.mjs # Pyodide Web Worker running algotrace Python modules
+tests/              # Standard-library unittest suite + Node learning helper tests
+docs/               # Catalog, screenshots, learning guide and verification
 ```
 
 ## API
 
 - `GET /api/catalog`: algorithm metadata and pseudocode.
-- `POST /api/run`: JSON `{ "algorithm": "bubble", "values": [3,2,1] }`. Include `target` for searches or parameterized array techniques.
+- `POST /api/run`: JSON `{ "algorithm": "bubble", "values": [3,2,1] }`. Include `target` for searches/parameterized array techniques, or `grid` (`rows`, `cols`, `start`, `goal`, `cells`) for AI search.
 - `POST /api/compare`: JSON `{ "values": [3,2,1] }`, returns 14 sort summaries. A summary has a `skipped` reason when a sort's range requirement is not met.
 
 Requests must come through the printed address. The app rejects mismatched Host/Origin headers, non-JSON POST bodies and oversized requests. These are narrow local-app protections, not a claim of a complete security audit.
 
-## Authorship and learning
+## Development and authorship
 
-This initial implementation was built with AI assistance. It is a learning/reference project, not evidence that the owner independently wrote or mastered every part. Read `docs/LEARNING.md`, explain the existing code, and make your own documented changes before presenting it as an independent accomplishment. No solved-problem history, user metrics or test outcomes are fabricated.
+AlgoTrace was developed with AI assistance as an interactive Python and WebAssembly learning lab, combining a standard-library Python trace engine (`Recorder`, CLI, and loopback HTTP server) with prediction-mode quizzes, two-sort comparison, self-hosted Pyodide browser execution, and 2D AI grid search visualizations (`A*`, Greedy Best-First, Hill Climbing, and BFS). Read [docs/LEARNING.md](docs/LEARNING.md) for architecture walkthrough questions and extension exercises. No solved-problem history, user metrics, or test outcomes are fabricated.
 
 ## License
 

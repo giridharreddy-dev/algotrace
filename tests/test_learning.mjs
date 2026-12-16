@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makePreset, buildPrediction, gradePrediction, pairAt} from '../algotrace/web/learning.mjs';
+import {makePreset, makeGridPreset, buildPrediction, gradePrediction, pairAt} from '../algotrace/web/learning.mjs';
 
 test('random presets are reproducible without sharing an array', () => {
   const a = makePreset('random', 12, 2028), b = makePreset('random', 12, 2028);
@@ -97,4 +97,26 @@ test('paired ticks clamp at both ends and reject invalid traces', () => {
   assert.throws(()=>pairAt({events:[]},right,0));
   assert.throws(()=>pairAt(left,right,1.5));
   assert.throws(()=>pairAt(null,right,0));
+});
+
+test('grid presets produce valid 7x10 maps with start, goal and expected obstacles', () => {
+  const trap = makeGridPreset('trap');
+  assert.equal(trap.rows, 7); assert.equal(trap.cols, 10);
+  assert.equal(trap.cells[3][5], -1);
+  const weighted = makeGridPreset('weighted');
+  assert.equal(weighted.cells[3][4], 6);
+  assert.throws(() => makeGridPreset('unknown'));
+});
+
+test('prediction supports AI frontier cell selection and skips low-level AI compare events', () => {
+  const aiPrev = {kind:'start', sequence:1, array:[0,0,0,0], active:[], state:{grid:{rows:2,cols:2,start:[0,0],goal:[1,1]}, open:[[0,1],[1,0]]}};
+  const aiExpand = {kind:'expand', sequence:2, array:[0,0,0,0], active:[1], message:'Expand (0, 1).', state:{grid:{rows:2,cols:2,start:[0,0],goal:[1,1]}, current:[0,1], open:[[1,0]]}};
+  const aiCompare = {kind:'compare', sequence:3, array:[0,0,0,0], active:[1], message:'Compare 2 > 1.', state:{grid:{rows:2,cols:2,start:[0,0],goal:[1,1]}}};
+  const traceAi = {category:'ai', events:[aiPrev, aiExpand, aiCompare]};
+  const pred = buildPrediction(traceAi, 1);
+  assert.match(pred.question, /frontier cell/);
+  assert.equal(pred.answer, '(0, 1)');
+  assert.ok(pred.choices.includes('(0, 1)'));
+  assert.ok(pred.choices.includes('(1, 0)'));
+  assert.equal(buildPrediction(traceAi, 2), null);
 });

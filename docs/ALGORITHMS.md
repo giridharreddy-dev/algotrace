@@ -1,16 +1,16 @@
-# Algorithm catalog — AlgoTrace 2.0
+# Algorithm catalog — AlgoTrace
 
-32 implementations: 8 searches, 14 sorts and 10 array techniques.
+36 implementations: 8 searches, 14 sorts, 10 array techniques, and 4 AI grid searches.
 
 Complexities describe this implementation, excluding trace snapshots, response copies and UI overhead. Average-case assumptions are part of each note; asterisked bounds require those notes. Hash lookups and auxiliary updates are not counted as key comparisons or main-array writes.
 
 ## Reading the labels
 
-- **n** is the number of input values. **k** is counting sort's key-range size. **d** is radix sort's number of processed digits.
+- **n** is the number of input values. **k** is counting sort's key-range size. **d** is radix sort's number of processed digits (or search depth for AI search).
+- **V** and **E** are the number of passable grid cells (vertices) and 4-connected neighbor edges for AI grid search.
 - **O(...)** describes an asymptotic upper growth bound, ignoring constant factors; it is not an exact operation count or a stopwatch measurement.
-- **Extra space** means temporary algorithm storage beyond the input, with the exclusions above. Bounds refer to the code here, not every possible implementation of a named algorithm.
-- **Stable sorting** preserves the order of records with equal keys. This app accepts integer keys only, so attached-record stability is an algorithm property rather than a separate record-sorting feature.
-- **DP (dynamic programming)** stores reusable answers to smaller subproblems. LIS stores the best sequence length ending at each index.
+- **Extra space** means temporary algorithm storage beyond the input, with the exclusions above.
+- **Stable sorting** preserves the order of records with equal keys.
 - **Preprocessing** is preparation such as sorting before a search. It is a separate operation and is not hidden inside search counters.
 
 ## Searching · 8
@@ -455,4 +455,78 @@ for each position i:
     inspect each earlier j
     if values[j] < values[i]: try extending j
 reconstruct a best sequence via predecessors
+```
+
+## AI search · 4
+
+| CLI/API identifier | Algorithm | Best | Average | Worst | Extra space |
+| --- | --- | --- | --- | --- | --- |
+| `a_star` | A* search | O(E)* | O(E log V) | O(E log V) | O(V) |
+| `greedy_bfs` | Greedy best-first search | O(d)* | O(E log V) | O(E log V) | O(V) |
+| `hill_climbing` | Hill climbing · steepest-ascent | O(d) | O(V) | O(V) | O(1) |
+| `bfs_grid` | Breadth-first search · grid | O(1) | O(V + E) | O(V + E) | O(V) |
+
+### A* search
+
+Balances path cost g(n) and admissible Manhattan heuristic h(n) via f(n) = g(n) + h(n). Finds minimum-cost paths on weighted grids and routes around traps.
+
+Input: 2D grid (`trap`, `weighted`, `maze`, `open`, `blocked`, or custom JSON `grid`), passed as `grid` in JSON or `--grid` on the CLI.
+
+```text
+open = min-heap by f = g + h starting at S
+while open is not empty:
+    pop cell with smallest f = g + h
+    if cell == goal: return optimal path
+    for each open neighbor:
+        tentative_g = g[cell] + step_cost(neighbor)
+        if tentative_g < g[neighbor]: update parent and push
+return no path if open empties
+```
+
+### Greedy best-first search
+
+Orders the frontier strictly by Manhattan distance h(n) to the goal, ignoring g(n). Fast on open maps, but can pick costly paths across weighted terrain.
+
+Input: 2D grid (`trap`, `weighted`, `maze`, `open`, `blocked`, or custom JSON `grid`), passed as `grid` in JSON or `--grid` on the CLI.
+
+```text
+open = min-heap by h(n) starting at S
+while open is not empty:
+    pop cell with smallest h(n)
+    if cell == goal: return path
+    for each unvisited open neighbor:
+        mark seen, set parent, push with h(neighbor)
+return no path if open empties
+```
+
+### Hill climbing · steepest-ascent
+
+Always moves to the neighbor with strictly lowest distance h(n) to the goal without keeping a backtrack frontier. Stops if trapped in a local minimum.
+
+Input: 2D grid (`trap`, `weighted`, `maze`, `open`, `blocked`, or custom JSON `grid`), passed as `grid` in JSON or `--grid` on the CLI.
+
+```text
+current = start
+while true:
+    if current == goal: return path
+    pick open neighbor with strictly lowest h(n)
+    if no neighbor improves h(current):
+        stop at local minimum
+    current = best_neighbor
+```
+
+### Breadth-first search · grid
+
+Explores level by level without a heuristic or edge weights. Guarantees fewest steps on unweighted grids, but ignores high-cost terrain.
+
+Input: 2D grid (`trap`, `weighted`, `maze`, `open`, `blocked`, or custom JSON `grid`), passed as `grid` in JSON or `--grid` on the CLI.
+
+```text
+queue = FIFO queue starting at S
+while queue is not empty:
+    pop oldest cell from queue
+    if cell == goal: return path
+    for each unvisited open neighbor:
+        mark seen, set parent, enqueue
+return no path if queue empties
 ```

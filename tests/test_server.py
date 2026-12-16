@@ -46,7 +46,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
         status, body, _ = self.fetch("/api/catalog")
         self.assertEqual(status, 200)
-        self.assertEqual(len(json.loads(body)), 32)
+        self.assertEqual(len(json.loads(body)), 36)
 
     def test_run_and_compare_end_to_end(self):
         status, body, _ = self.fetch("/api/run", {"algorithm": "merge", "values": [7, 1, -2]})
@@ -130,6 +130,13 @@ class CommandLineTests(unittest.TestCase):
         result = self.invoke("run", "sliding_window", "--values", "1,2,3,4", "--target", "2")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["result"], {"sum": 7, "start": 2, "end": 3})
+        result = self.invoke("list", "--category", "ai")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(result.stdout.strip().splitlines()), 4)
+        self.assertIn("a_star", result.stdout)
+        result = self.invoke("run", "a_star", "--grid", "weighted")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["result"]["cost"], 11)
 
 
 if __name__ == "__main__":

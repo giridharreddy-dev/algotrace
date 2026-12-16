@@ -57,13 +57,13 @@ def validate_values(values: object) -> list[int]:
 
 
 class Recorder:
-    def __init__(self, values: list[int], limit: int):
+    def __init__(self, values: list[int], limit: int, initial_state: dict | None = None):
         self.values = values.copy()
         self.events: list[dict] = []
         self.limit = limit
         self.counts = {"comparisons": 0, "swaps": 0, "writes": 0}
         self.total_events = 0
-        self.state: dict = {}
+        self.state: dict = deepcopy(initial_state) if initial_state is not None else {}
         self.event("start", "Input ready. No operations yet.", 0)
 
     def event(self, kind: str, message: str, line: int, active=(), window=None, force=False, state=None):
@@ -187,17 +187,43 @@ RUNNERS: dict[str, Callable] = {"linear": linear, "binary": binary, "bubble": bu
     "insertion": insertion, "selection": selection, "merge": merge}
 
 from .extra import EXTRA_RUNNERS, definitions
+from .ai_search import AI_RUNNERS, ai_definitions, grid_preset, initial_grid_state, validate_grid
 CATALOG.update(definitions(Algorithm))
+CATALOG.update(ai_definitions(Algorithm))
 RUNNERS.update(EXTRA_RUNNERS)
+RUNNERS.update(AI_RUNNERS)
 
 
-def run_algorithm(name: str, values: object, target=None, trace_limit=500) -> dict:
+def run_algorithm(name: str, values: object = None, target=None, trace_limit=500, grid=None) -> dict:
     if not isinstance(name, str) or name not in CATALOG:
         raise ValueError("Choose a supported algorithm.")
-    clean = validate_values(values)
     if type(trace_limit) is not int or not 1 <= trace_limit <= 1000:
         raise ValueError("Trace limit must be an integer from 1 to 1000.")
     spec = CATALOG[name]
+    if spec.category == "ai":
+        clean = [] if values is None else validate_values(values)
+        if grid is None:
+            clean_grid = grid_preset("trap")
+        elif isinstance(grid, str):
+            clean_grid = grid_preset(grid)
+        else:
+            clean_grid = validate_grid(grid)
+        flat = [cell for row in clean_grid["cells"] for cell in row]
+        rec = Recorder(flat, trace_limit, initial_grid_state(clean_grid))
+        result = RUNNERS[name](rec, clean_grid)
+        if result["found"]:
+            message = f"Goal reached in {result['steps']} step(s) with cost {result['cost']} ({result['expanded']} expanded)."
+        elif result.get("reason") == "local_minimum":
+            message = f"Stopped at local minimum {result['stuck_at']} after {result['expanded']} expanded node(s)."
+        else:
+            message = f"No path to goal ({result['expanded']} node(s) explored)."
+        rec.event("complete", message, 0, force=True)
+        return {"algorithm": name, "title": spec.title, "category": spec.category,
+            "input": clean, "grid": clean_grid, "target": None,
+            "result": result, "counts": rec.counts, "events": rec.events,
+            "total_events": rec.total_events, "omitted_events": rec.total_events - len(rec.events),
+            "counting_note": "Comparisons count explicit score/cost comparisons, not frontier queue operations or neighbor checks. Expanded counts distinct popped states."}
+    clean = validate_values(values)
     if (spec.category == "search" or spec.parameter) and (type(target) is not int or abs(target) > MAX_ABSOLUTE_VALUE):
         raise ValueError(f"{spec.parameter or 'Search target'} needs an integer between -1000000 and 1000000.")
     if spec.sorted_input and any(a > b for a, b in zip(clean, clean[1:])):

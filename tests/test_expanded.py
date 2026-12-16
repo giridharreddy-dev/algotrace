@@ -8,12 +8,12 @@ from algotrace.algorithms import CATALOG, RUNNERS, compare_sorts, run_algorithm
 
 
 class ExpandedCatalogTests(unittest.TestCase):
-    def test_catalog_has_32_distinct_runners(self):
-        self.assertEqual(len(CATALOG), 32)
+    def test_catalog_has_36_distinct_runners(self):
+        self.assertEqual(len(CATALOG), 36)
         self.assertEqual(set(CATALOG), set(RUNNERS))
-        self.assertEqual(len({spec.title for spec in CATALOG.values()}), 32)
+        self.assertEqual(len({spec.title for spec in CATALOG.values()}), 36)
         self.assertEqual({category: sum(spec.category == category for spec in CATALOG.values())
-            for category in ("search", "sort", "array")}, {"search": 8, "sort": 14, "array": 10})
+            for category in ("search", "sort", "array", "ai")}, {"search": 8, "sort": 14, "array": 10, "ai": 4})
 
     def test_all_searches_exhaustive_small_sorted_arrays(self):
         cases = [list(case) for n in range(6) for case in itertools.combinations_with_replacement(range(-2, 3), n)]

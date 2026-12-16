@@ -73,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError("Request must be an object.")
             if urlsplit(self.path).path == "/api/run":
-                result = run_algorithm(payload.get("algorithm"), payload.get("values"), payload.get("target"))
+                result = run_algorithm(payload.get("algorithm"), payload.get("values"), payload.get("target"), grid=payload.get("grid"))
             else:
                 result = {"results": compare_sorts(payload.get("values"))}
             self._reply(200, result)

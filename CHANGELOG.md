@@ -1,5 +1,11 @@
 # Changes
 
+## 2.2.0 — 16 December 2026
+
+- Added 4 AI grid search algorithms (`a_star`, `greedy_bfs`, `hill_climbing`, `bfs_grid`) with 2D grid state snapshots, `g/h/f` cost tracking, 5 instructional map presets (`trap`, `weighted`, `maze`, `open`, `blocked`), and an interactive grid editor in the browser UI.
+- Updated the self-hosted Pyodide Web Worker build (`browser/build-pages.mjs`, `browser/engine-worker.mjs`, `.github/workflows/pages.yml`) to package all 36 algorithms including AI grid search into `dist-browser/` for GitHub Pages.
+- Extended Prediction Mode (`learning.mjs`) to quiz frontier cell selection on AI grid traces, and added CLI `--grid` support (`--category ai`).
+
 ## 2.1.0 — 28 October 2026
 
 - Added prediction questions before recorded comparisons/swaps, first-answer feedback, separate skips, replay protection and practice data in JSON exports.

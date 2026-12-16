@@ -2,10 +2,10 @@
 
 ## The four parts
 
-1. **Algorithm:** the rule for solving a problem. Example: linear search checks items one by one.
+1. **Algorithm (`algotrace/`):** the rule for solving a problem (`algorithms.py`, `extra.py`, `ai_search.py`). Example: linear search checks items one by one; `A*` expands grid cells by `f = g + h`.
 2. **Recorder:** a notebook that takes a copy of the array and counters after an event. It never decides the next algorithm step.
-3. **Server:** the local messenger that accepts JSON requests and returns Python results.
-4. **Browser:** the player that displays previously recorded events. Moving the slider does not run the algorithm again.
+3. **Runtime (`server.py` or `browser/engine-worker.mjs`):** either the local HTTP messenger or the self-hosted Pyodide Web Worker that executes the Python modules and returns JSON results.
+4. **Browser (`algotrace/web/`):** the player that displays previously recorded events. Moving the slider does not run the algorithm again.
 
 ```text
 Numbers in the form → JSON request → Python algorithm + recorder
@@ -46,6 +46,6 @@ Do one at a time, writing tests before calling the work complete.
 2. **Explain the mistake:** extend the existing prediction mode with one targeted misconception explanation for each incorrect choice.
 3. **Compare input shapes:** extend the existing presets with a summary chart that compares the same sorts on several input shapes at the same size. Keep dataset generation separate from sorting.
 
-## Honest portfolio description
+## Portfolio notes
 
-After you understand and extend the code, describe your actual contribution. For example: “Extended a Python algorithm lab with first-occurrence binary search and boundary-case tests.” Do not claim that a generated codebase alone demonstrates independent algorithm mastery.
+When adding your own algorithms or extending an existing trace runner, write targeted tests for boundary cases and document the exact behavior you implemented (such as snapshot isolation, complexity bounds, or heuristic assumptions).

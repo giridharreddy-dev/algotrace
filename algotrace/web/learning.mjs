@@ -1,6 +1,7 @@
 /* Pure learning helpers: no DOM, storage or network access. */
 
 const PRESETS = new Set(['random', 'nearly', 'duplicates', 'equal', 'ascending', 'reverse']);
+const GRID_PRESETS = new Set(['trap', 'weighted', 'maze', 'open', 'blocked']);
 
 function generator(seed) {
   let state = seed >>> 0;
@@ -24,6 +25,24 @@ export function makePreset(kind, size, seed) {
   return Array.from({length:size}, () => 1 + next() % 99);
 }
 
+export function makeGridPreset(kind = 'trap') {
+  if (!GRID_PRESETS.has(kind)) throw new Error('Choose a supported grid preset.');
+  const rows = 7, cols = 10;
+  const cells = Array.from({length: rows}, () => Array(cols).fill(0));
+  if (kind === 'trap') {
+    for (const [r, c] of [[1, 4], [1, 5], [2, 5], [3, 5], [4, 5], [5, 4], [5, 5]]) cells[r][c] = -1;
+  } else if (kind === 'weighted') {
+    for (let r = 2; r < 5; r++) for (let c = 3; c < 7; c++) cells[r][c] = 6;
+  } else if (kind === 'maze') {
+    for (const [r, c] of [[0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6], [1, 5], [5, 1], [5, 2]]) cells[r][c] = -1;
+  } else if (kind === 'open') {
+    for (const [r, c] of [[2, 4], [4, 5]]) cells[r][c] = -1;
+  } else if (kind === 'blocked') {
+    for (let r = 0; r < rows; r++) cells[r][5] = -1;
+  }
+  return {rows, cols, start: [3, 1], goal: [3, 8], cells};
+}
+
 function choicesWithAnswer(answer, alternatives, sequence) {
   const choices = [...new Set([answer, ...alternatives])].slice(0, 3);
   const next = generator(sequence);
@@ -37,7 +56,19 @@ function choicesWithAnswer(answer, alternatives, sequence) {
 export function buildPrediction(trace, index) {
   if (!trace || !Number.isInteger(index) || index < 1 || index >= trace.events.length) return null;
   const event = trace.events[index], previous = trace.events[index - 1];
-  if (!['compare', 'swap'].includes(event.kind) || event.sequence !== previous.sequence + 1) return null;
+  if (event.sequence !== previous.sequence + 1) return null;
+  if (trace.category === 'ai' && event.state?.grid) {
+    if (event.kind !== 'expand' || !Array.isArray(event.state.current)) return null;
+    const open = previous.state?.open || [];
+    if (open.length < 2) return null;
+    const label = pt => `(${pt[0]}, ${pt[1]})`;
+    const answer = label(event.state.current);
+    const alternatives = open.map(label).filter(item => item !== answer);
+    const choices = choicesWithAnswer(answer, alternatives, event.sequence);
+    if (choices.length < 2) return null;
+    return {index, question: 'Which frontier cell will be expanded next?', choices, answer, explanation: event.message};
+  }
+  if (!['compare', 'swap'].includes(event.kind)) return null;
   const n = event.array.length, active = [...new Set(event.active)].sort((a,b) => a-b);
   let question, answer, alternatives;
   if (active.length === 2 && n >= 3) {
