@@ -1,4 +1,5 @@
 import json
+import socket
 import subprocess
 import sys
 import threading
@@ -7,8 +8,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from algotrace.server import make_server
 from algotrace.algorithms import CATALOG
+from algotrace.server import make_server
 
 
 class ServerTests(unittest.TestCase):
@@ -96,6 +97,54 @@ class ServerTests(unittest.TestCase):
         status, _, _ = self.fetch("/", headers={"Host": "untrusted.example"})
         self.assertEqual(status, 403)
 
+    def test_security_headers_and_head_requests(self):
+        for path in ("/", "/api/catalog"):
+            request = Request(self.base + path, method="HEAD")
+            with urlopen(request, timeout=5) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.read(), b"")
+                self.assertGreater(int(response.headers["Content-Length"]), 100)
+                self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+                self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+                self.assertEqual(response.headers["Cross-Origin-Resource-Policy"], "same-origin")
+                self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                self.assertIn("geolocation=()", response.headers["Permissions-Policy"])
+
+    def test_post_hardening_rejects_invalid_headers_constants_and_truncated_body(self):
+        status, _, _ = self.fetch("/api/run", {"algorithm": "bubble", "values": [1]}, {"Transfer-Encoding": "chunked"})
+        self.assertEqual(status, 501)
+        status, _, _ = self.fetch("/api/run", raw=b'{"algorithm":"bubble","values":[NaN]}')
+        self.assertEqual(status, 400)
+        status, _, _ = self.fetch("/api/run", {"algorithm": "bubble", "values": [1]}, {"Origin": ""})
+        self.assertEqual(status, 403)
+        status, _, _ = self.fetch("/api/run", {"algorithm": "bubble", "values": [1]}, {"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+
+        host = f"127.0.0.1:{self.server.server_port}"
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=5) as sock:
+            raw_req = (
+                f"POST /api/run HTTP/1.1\r\n"
+                f"Host: {host}\r\n"
+                f"Content-Type: application/json\r\n"
+                f"Content-Length: notanumber\r\n\r\n"
+            ).encode()
+            sock.sendall(raw_req)
+            resp = sock.recv(4096)
+            self.assertIn(b"400", resp.splitlines()[0])
+
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=5) as sock:
+            raw_req = (
+                f"POST /api/run HTTP/1.1\r\n"
+                f"Host: {host}\r\n"
+                f"Content-Type: application/json\r\n"
+                f"Content-Length: 50\r\n\r\n"
+                f'{{"a":1}}'
+            ).encode()
+            sock.sendall(raw_req)
+            sock.shutdown(socket.SHUT_WR)
+            resp = sock.recv(4096)
+            self.assertIn(b"400", resp.splitlines()[0])
+
     def test_static_allowlist(self):
         for path in ("/README.md", "/../README.md", "/algotrace/server.py", "/missing"):
             self.assertEqual(self.fetch(path)[0], 404)
@@ -104,8 +153,19 @@ class ServerTests(unittest.TestCase):
 
 class CommandLineTests(unittest.TestCase):
     def invoke(self, *args):
-        return subprocess.run([sys.executable, "-m", "algotrace", *args],
-            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=10)
+        return subprocess.run(
+            [sys.executable, "-m", "algotrace", *args],
+            check=False,
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    def test_version_flag(self):
+        result = self.invoke("--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2.1.0", result.stdout)
 
     def test_search_cli(self):
         result = self.invoke("run", "binary", "--values", "1,3,5", "--target", "3")

@@ -1,11 +1,10 @@
 """Tests for AI grid search algorithms, grid validation, and GitHub Pages bundle sync."""
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from algotrace.ai_search import grid_preset
 from algotrace.algorithms import run_algorithm
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,7 +22,7 @@ class AISearchTests(unittest.TestCase):
             if idx > 0:
                 pr, pc = path[idx - 1]
                 self.assertEqual(abs(r - pr) + abs(c - pc), 1)
-                cost += 1 if cells[r][c] <= 1 else cells[r][c]
+                cost += max(1, cells[r][c])
         self.assertEqual(cost, reported_cost)
 
     def test_weighted_preset_a_star_finds_minimum_cost_path(self):
@@ -101,6 +100,9 @@ class AISearchTests(unittest.TestCase):
         build_script = (ROOT / "browser" / "build-pages.mjs").read_text(encoding="utf-8")
         self.assertIn("'ai_search.py'", build_script)
         self.assertIn("length!==36", build_script)
+        worker_script = (ROOT / "browser" / "engine-worker.mjs").read_text(encoding="utf-8")
+        self.assertIn("isinstance(payload, dict)", worker_script)
+        self.assertIn("browser_handle", worker_script)
 
 
 if __name__ == "__main__":

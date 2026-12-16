@@ -3,12 +3,14 @@
 import argparse
 import json
 
+from . import __version__
 from .algorithms import CATALOG, compare_sorts, run_algorithm
 from .server import make_server
 
 
 def main():
     parser = argparse.ArgumentParser(description="AlgoTrace — an offline Python algorithm lab")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="Start the browser lab on 127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)

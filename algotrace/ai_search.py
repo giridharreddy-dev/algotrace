@@ -1,7 +1,7 @@
 """AI search algorithms on bounded 2D grids using the shared Recorder."""
 
-from collections import deque
 import heapq
+from collections import deque
 
 MAX_GRID_ROWS = 12
 MAX_GRID_COLS = 14
@@ -96,7 +96,7 @@ def _manhattan(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 def _step_cost(cells: list[list[int]], pos: tuple[int, int]) -> int:
     value = cells[pos[0]][pos[1]]
-    return 1 if value <= 1 else value
+    return max(1, value)
 
 
 def _reconstruct(parent: dict[tuple[int, int], tuple[int, int] | None], node: tuple[int, int]) -> list[list[int]]:

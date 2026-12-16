@@ -134,12 +134,12 @@ class ExpandedCatalogTests(unittest.TestCase):
         cases += [[rng.randint(-3, 3) for _ in range(rng.randrange(9))] for _ in range(100)]
         for values in cases:
             sequences = [[values[i] for i in range(len(values)) if mask & (1 << i)] for mask in range(1 << len(values))]
-            expected = max(len(seq) for seq in sequences if all(a < b for a, b in zip(seq, seq[1:])))
+            expected = max(len(seq) for seq in sequences if all(a < b for a, b in itertools.pairwise(seq)))
             result = run_algorithm("lis", values)["result"]
             self.assertEqual(result["length"], expected)
             self.assertEqual(result["sequence"], [values[i] for i in result["indices"]])
-            self.assertTrue(all(a < b for a, b in zip(result["sequence"], result["sequence"][1:])))
-            self.assertTrue(all(a < b for a, b in zip(result["indices"], result["indices"][1:])))
+            self.assertTrue(all(a < b for a, b in itertools.pairwise(result["sequence"])))
+            self.assertTrue(all(a < b for a, b in itertools.pairwise(result["indices"])))
 
     def test_new_parameter_errors(self):
         for name in ("rotate", "two_sum", "sliding_window"):

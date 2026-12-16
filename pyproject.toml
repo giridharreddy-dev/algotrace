@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "algotrace"
+version = "2.1.0"
+description = "Interactive Python and Pyodide algorithm trace lab"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.4.0",
+]
+
+[project.scripts]
+algotrace = "algotrace.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["algotrace*"]
+
+[tool.setuptools.package-data]
+algotrace = ["web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "FURB", "PLW1510"]
+ignore = ["E501", "RUF001"]

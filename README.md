@@ -138,15 +138,26 @@ python -m algotrace run rotate --values "1,2,3,4,5" --target -2
 python -m unittest discover -s tests -v
 ```
 
-For the new pure JavaScript helpers, an optional Node.js installation can run:
+With a local virtual environment and dev tools (`pyproject.toml` / `requirements-dev.txt`):
 
 ```powershell
-node --test tests/test_learning.mjs
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -e ".[dev]"
+.\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+For the pure JavaScript helpers, Node.js runs:
+
+```powershell
+npm test
 ```
 
 `Run-Tests.bat` runs the Python suite and then runs the JavaScript tests when Node.js is available. Node.js is not needed to run the application itself.
 
-Tests cover seeded comparisons with Python's sorted output, searches against reference answers, exact operation counts, input immutability, trace caps, validation, real HTTP endpoints, static file boundaries and CLI behavior. Browser verification is recorded separately in `docs/VERIFICATION.md`.
+The GitHub Actions CI workflow (`.github/workflows/ci.yml`) runs `ruff check .`, `pytest -v` (on Python 3.10 and 3.12), JavaScript syntax checks (`node --check`), `npm test`, and `npm run build` on pushes and pull requests to `main`.
+
+Tests cover seeded comparisons with Python's sorted output, searches against reference answers, exact operation counts, input immutability, trace caps, validation, real HTTP endpoints (`GET`/`HEAD`/`POST`, security headers, host/origin/request-body guards), static file boundaries, and CLI behavior. Browser verification is recorded separately in `docs/VERIFICATION.md`.
 
 ## Project map
 

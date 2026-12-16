@@ -1,3 +1,4 @@
+import itertools
 import json
 import random
 import unittest
@@ -63,7 +64,7 @@ class AlgorithmTests(unittest.TestCase):
     def test_trace_snapshots_are_independent_and_counts_monotonic(self):
         result = run_algorithm("insertion", [4, 2, 1, 3])
         self.assertEqual(result["events"][0]["array"], [4, 2, 1, 3])
-        for before, after in zip(result["events"], result["events"][1:]):
+        for before, after in itertools.pairwise(result["events"]):
             self.assertIsNot(before["array"], after["array"])
             self.assertLess(before["sequence"], after["sequence"])
             for key in before["counts"]:

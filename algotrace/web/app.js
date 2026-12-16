@@ -477,7 +477,8 @@ $('export-run').addEventListener('click', () => download(`algotrace-${run.algori
 function noteText() {
   const isAI = catalog[$('algorithm').value]?.category === 'ai';
   const inputDesc = isAI ? `${gridState.rows}x${gridState.cols} grid (preset=${$('grid-preset').value}, start=${JSON.stringify(gridState.start)}, goal=${JSON.stringify(gridState.goal)})` : $('values').value;
-  return `# AlgoTrace learning note\n\nSaved: ${new Date().toISOString()}\nAlgorithm: ${$('algorithm').selectedOptions[0].textContent}\nInput: ${inputDesc}\n\n${$('notes').value}\n`;
+  const selectedTitle = $('algorithm').selectedOptions[0]?.textContent || 'None selected';
+  return `# AlgoTrace learning note\n\nSaved: ${new Date().toISOString()}\nAlgorithm: ${selectedTitle}\nInput: ${inputDesc}\n\n${$('notes').value}\n`;
 }
 $('save-notes').addEventListener('click', () => { try { localStorage.setItem(NOTE_KEY,JSON.stringify({text:$('notes').value,savedAt:new Date().toISOString()})); $('note-status').textContent = 'Saved in this browser'; } catch { $('note-status').textContent = 'Browser storage unavailable. Download your notes instead.'; } });
 $('notes').addEventListener('input', () => $('note-status').textContent = 'Unsaved changes');

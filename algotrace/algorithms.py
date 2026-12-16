@@ -1,8 +1,18 @@
 """Pure algorithms and a bounded trace recorder; no web or UI dependencies."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
 from copy import deepcopy
-from typing import Callable
+from dataclasses import dataclass
+from itertools import pairwise
+
+from .ai_search import (
+    AI_RUNNERS,
+    ai_definitions,
+    grid_preset,
+    initial_grid_state,
+    validate_grid,
+)
+from .extra import EXTRA_RUNNERS, definitions
 
 MAX_ITEMS = 128
 MAX_ABSOLUTE_VALUE = 1_000_000
@@ -186,8 +196,6 @@ def merge(rec: Recorder, _):
 RUNNERS: dict[str, Callable] = {"linear": linear, "binary": binary, "bubble": bubble,
     "insertion": insertion, "selection": selection, "merge": merge}
 
-from .extra import EXTRA_RUNNERS, definitions
-from .ai_search import AI_RUNNERS, ai_definitions, grid_preset, initial_grid_state, validate_grid
 CATALOG.update(definitions(Algorithm))
 CATALOG.update(ai_definitions(Algorithm))
 RUNNERS.update(EXTRA_RUNNERS)
@@ -226,7 +234,7 @@ def run_algorithm(name: str, values: object = None, target=None, trace_limit=500
     clean = validate_values(values)
     if (spec.category == "search" or spec.parameter) and (type(target) is not int or abs(target) > MAX_ABSOLUTE_VALUE):
         raise ValueError(f"{spec.parameter or 'Search target'} needs an integer between -1000000 and 1000000.")
-    if spec.sorted_input and any(a > b for a, b in zip(clean, clean[1:])):
+    if spec.sorted_input and any(a > b for a, b in pairwise(clean)):
         raise ValueError(f"{spec.title} requires ascending input. Use 'Sort input' first; sorting is a separate operation.")
     if name == "sliding_window" and not 1 <= target <= len(clean):
         raise ValueError("Window size must be from 1 to the input length; empty input has no valid window.")
