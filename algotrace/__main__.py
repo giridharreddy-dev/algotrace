@@ -4,7 +4,7 @@ import argparse
 import json
 
 from . import __version__
-from .algorithms import CATALOG, compare_sorts, run_algorithm
+from .algorithms import CATALOG, CATEGORIES, compare_sorts, run_algorithm
 from .server import make_server
 
 
@@ -15,18 +15,19 @@ def main():
     serve = sub.add_parser("serve", help="Start the browser lab on 127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     listing = sub.add_parser("list", help="List algorithm identifiers and categories")
-    listing.add_argument("--category", choices=("all", "sort", "search", "array", "ai"), default="all")
+    listing.add_argument("--category", choices=("all", *(key for key, _ in CATEGORIES)), default="all")
     run = sub.add_parser("run", help="Print a JSON result and trace")
     run.add_argument("algorithm", choices=CATALOG)
     run.add_argument("--values", default="12,7,19,3,15,8,2,11")
     run.add_argument("--target", type=int, help="Search target, two-sum target, window size, or rotation positions")
     run.add_argument("--grid", help="AI grid preset (trap, weighted, maze, open, blocked) or JSON object")
-    run.add_argument("--compare", action="store_true", help="Compare all 14 sorts on this input")
+    run.add_argument("--params", help="Optional JSON object with text, pattern, graph, dataset, or params fields")
+    run.add_argument("--compare", action="store_true", help="Compare all comparison/distribution sorts on this input")
     args = parser.parse_args()
     if args.command == "list":
         for name, spec in CATALOG.items():
             if args.category in ("all", spec.category):
-                print(f"{name:20} {spec.category:8} {spec.title}")
+                print(f"{name:24} {spec.category:16} {spec.title}")
         return
     if args.command == "run":
         try:
@@ -35,7 +36,24 @@ def main():
             if args.grid:
                 stripped = args.grid.strip()
                 grid = json.loads(stripped) if stripped.startswith("{") else stripped
-            result = compare_sorts(values) if args.compare else run_algorithm(args.algorithm, values, args.target, grid=grid)
+            extra = json.loads(args.params) if args.params else {}
+            if not isinstance(extra, dict):
+                raise ValueError("--params must decode to a JSON object.")
+            result = (
+                compare_sorts(values)
+                if args.compare
+                else run_algorithm(
+                    args.algorithm,
+                    values,
+                    args.target,
+                    grid=grid,
+                    graph=extra.get("graph"),
+                    text=extra.get("text"),
+                    pattern=extra.get("pattern"),
+                    dataset=extra.get("dataset"),
+                    params=extra.get("params"),
+                )
+            )
         except (ValueError, json.JSONDecodeError) as error:
             parser.error(str(error))
         print(json.dumps(result, indent=2))

@@ -68,6 +68,116 @@ export function buildPrediction(trace, index) {
     if (choices.length < 2) return null;
     return {index, question: 'Which frontier cell will be expanded next?', choices, answer, explanation: event.message};
   }
+  if (Array.isArray(event.state?.nodes)) {
+    const rawNodes = event.state.nodes;
+    const labelCounts = new Map();
+    const idToBase = new Map();
+    for (const n of rawNodes) {
+      const id = typeof n === 'object' && n !== null ? String(n.id) : String(n);
+      const base = typeof n === 'object' && n !== null && n.label !== undefined ? String(n.label) : id;
+      idToBase.set(id, base);
+      labelCounts.set(base, (labelCounts.get(base) || 0) + 1);
+    }
+    const labelOf = id => {
+      const key = String(id);
+      const base = idToBase.get(key);
+      if (base === undefined) return key;
+      return (labelCounts.get(base) || 0) > 1 ? `${base} (${key})` : base;
+    };
+
+    if (Array.isArray(event.state?.active_nodes) && event.state.active_nodes.length === 1) {
+      const answerId = String(event.state.active_nodes[0]);
+      const answer = labelOf(answerId);
+      const prevFrontier = Array.isArray(previous.state?.frontier_nodes) && previous.state.frontier_nodes.length >= 2
+        ? previous.state.frontier_nodes.map(labelOf)
+        : rawNodes.map(n => labelOf(typeof n === 'object' && n !== null ? n.id : n));
+      const alternatives = [...new Set(prevFrontier)].filter(item => item !== answer);
+      const choices = choicesWithAnswer(answer, alternatives, event.sequence);
+      if (choices.length >= 2) {
+        return {index, question: 'Which graph vertex will be processed next?', choices, answer, explanation: event.message};
+      }
+    }
+
+    if (
+      Array.isArray(event.state?.edges) && event.state.edges.length >= 2
+      && Array.isArray(event.state?.active_edges) && event.state.active_edges.length >= 1
+    ) {
+      const dir = Boolean(event.state.directed);
+      const edgeKey = (u, v) => (dir ? `${u}->${v}` : [String(u), String(v)].sort().join('--'));
+      const edgeLbl = (u, v) => `${labelOf(u)} ${dir ? '→' : '—'} ${labelOf(v)}`;
+      const prevSet = new Set((previous.state?.active_edges || []).filter(e => Array.isArray(e) && e.length >= 2).map(e => edgeKey(e[0], e[1])));
+      const newly = event.state.active_edges.filter(e => Array.isArray(e) && e.length >= 2 && !prevSet.has(edgeKey(e[0], e[1])));
+      const targetEdge = newly.length === 1 ? newly[0] : (event.state.active_edges.length === 1 ? event.state.active_edges[0] : null);
+      if (targetEdge) {
+        const answer = edgeLbl(targetEdge[0], targetEdge[1]);
+        const alternatives = [...new Set(event.state.edges.map(e => edgeLbl(e.u ?? e.from ?? e[0], e.v ?? e.to ?? e[1])))].filter(lbl => lbl !== answer);
+        const choices = choicesWithAnswer(answer, alternatives, event.sequence);
+        if (choices.length >= 2) {
+          return {index, question: 'Which graph edge is selected or relaxed next?', choices, answer, explanation: event.message};
+        }
+      }
+    }
+  }
+  if (Array.isArray(event.state?.items) && event.state.items.length >= 2 && Array.isArray(event.state?.active_indices)) {
+    const labelItem = i => {
+      const it = event.state.items[i];
+      if (typeof it === 'object' && it !== null && !Array.isArray(it) && it.label !== undefined) return `${String(it.label)} (#${i})`;
+      return Array.isArray(it) ? `Row ${i}` : `Index ${i}`;
+    };
+    if (event.state.active_indices.length === 1) {
+      const activeIdx = event.state.active_indices[0];
+      if (Number.isInteger(activeIdx) && activeIdx >= 0 && activeIdx < event.state.items.length) {
+        const answer = labelItem(activeIdx);
+        const alternatives = event.state.items.map((_, i) => i).filter(i => i !== activeIdx).map(labelItem);
+        const choices = choicesWithAnswer(answer, alternatives, event.sequence);
+        if (choices.length >= 2) {
+          return {index, question: 'Which structure element/position is targeted next?', choices, answer, explanation: event.message};
+        }
+      }
+    } else if (event.state.active_indices.length === 2 && event.state.items.length >= 3) {
+      const pair = [...new Set(event.state.active_indices)].filter(i => Number.isInteger(i) && i >= 0 && i < event.state.items.length).sort((a, b) => a - b);
+      if (pair.length === 2) {
+        const pairLbl = ([a, b]) => `${labelItem(a)} & ${labelItem(b)}`;
+        const answer = pairLbl(pair);
+        const alternatives = [];
+        for (let i = 0; i < event.state.items.length && alternatives.length < 4; i++) {
+          for (let j = i + 1; j < event.state.items.length && alternatives.length < 4; j++) {
+            const lbl = pairLbl([i, j]);
+            if (lbl !== answer) alternatives.push(lbl);
+          }
+        }
+        const choices = choicesWithAnswer(answer, alternatives, event.sequence);
+        if (choices.length >= 2) {
+          return {index, question: 'Which two structure positions are paired next?', choices, answer, explanation: event.message};
+        }
+      }
+    }
+  }
+  if (Array.isArray(event.state?.rows) && event.state.rows.length > 0 && Array.isArray(event.state?.active_cells) && event.state.active_cells.length >= 1) {
+    const [ar, ac] = event.state.active_cells[0];
+    if (Number.isInteger(ar) && Number.isInteger(ac) && ar >= 0 && ar < event.state.rows.length) {
+      const headers = Array.isArray(event.state.headers) ? event.state.headers : [];
+      const rowLabels = Array.isArray(event.state.row_labels) ? event.state.row_labels : null;
+      const cellLabel = (r, c) => {
+        const rName = rowLabels && rowLabels[r] !== undefined ? String(rowLabels[r]) : `Row ${r}`;
+        const cName = headers[c] !== undefined ? String(headers[c]) : `Col ${c}`;
+        return `${rName} · ${cName}`;
+      };
+      const answer = cellLabel(ar, ac);
+      const alternatives = [];
+      for (let r = 0; r < event.state.rows.length && alternatives.length < 8; r++) {
+        const row = Array.isArray(event.state.rows[r]) ? event.state.rows[r] : [];
+        for (let c = 0; c < row.length && alternatives.length < 8; c++) {
+          const lbl = cellLabel(r, c);
+          if (lbl !== answer) alternatives.push(lbl);
+        }
+      }
+      const choices = choicesWithAnswer(answer, alternatives, event.sequence);
+      if (choices.length >= 2) {
+        return {index, question: 'Which table cell is updated next?', choices, answer, explanation: event.message};
+      }
+    }
+  }
   if (!['compare', 'swap'].includes(event.kind)) return null;
   const n = event.array.length, active = [...new Set(event.active)].sort((a,b) => a-b);
   let question, answer, alternatives;

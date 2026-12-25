@@ -2,50 +2,42 @@
 
 ## The four parts
 
-1. **Algorithm (`algotrace/`):** the rule for solving a problem (`algorithms.py`, `extra.py`, `ai_search.py`). Example: linear search checks items one by one; `A*` expands grid cells by `f = g + h`.
-2. **Recorder:** a notebook that takes a copy of the array and counters after an event. It never decides the next algorithm step.
-3. **Runtime (`server.py` or `browser/engine-worker.mjs`):** either the local HTTP messenger or the self-hosted Pyodide Web Worker that executes the Python modules and returns JSON results.
-4. **Browser (`algotrace/web/`):** the player that displays previously recorded events. Moving the slider does not run the algorithm again.
+1. **Algorithm (`algotrace/`):** Deterministic runners across `11` stdlib Python modules (`algorithms.py`, `extra.py`, `ai_search.py`, `dsa_linear.py`, `trees_graphs.py`, `design_techniques.py`, `ai_suite.py`, `ml_suite.py`, `sec_net_cs.py`).
+2. **Recorder (`core.py`):** Captures deep-isolated trace snapshots (`array`, `grid`, `graph`, `table`, `structure`) and operation counts without altering control flow.
+3. **Runtime (`server.py` or `browser/engine-worker.mjs`):** Either the loopback HTTP server or the self-hosted Pyodide Web Worker executing identical Python code and returning bounded JSON results.
+4. **Browser (`algotrace/web/`):** Renders the 5 visualizers (`app.js`, `renderers.mjs`), Prediction Mode (`learning.mjs`), playback transport, and working state from recorded snapshots.
 
 ```text
-Numbers in the form → JSON request → Python algorithm + recorder
+Inputs in the form → JSON request → Python algorithm + Recorder
                                             ↓
-Browser playback ← JSON response with snapshots and counters
+Browser playback ← JSON response with bounded trace snapshots & counters
 ```
 
 ## Start with one function
 
-Read `linear` in `algotrace/algorithms.py`. Before running it on `[8, 3, 5]` with target `3`, predict:
+Read `linear` in `algotrace/algorithms.py` and `avl_tree` in `algotrace/trees_graphs.py`. Before running them in the CLI or browser, predict:
 
-- Which indices are visited?
-- How many key comparisons occur?
-- What index is returned?
-
-Then run the CLI or browser and check the prediction. Repeat with target `9` and an empty list.
+- Which array indices or tree nodes become active next?
+- How do comparison/write counters and tree balance factors change at each rotation or probe?
+- What snapshot fields must stay isolated so timeline scrubbing works forward and backward?
 
 ## Questions you should be able to answer
 
 - Why does binary search reject unsorted input?
-- What is the difference between one swap and one write?
-- Why can insertion sort's temporary array snapshots contain duplicate values during a shift? Where is the held key?
-- Why is an early-stop bubble pass useful on a sorted array?
-- Why can two algorithms with the same O(n²) worst case do different work on this input?
-- Why does counting comparisons not measure total runtime?
-- Why does trace storage use more memory than the underlying algorithm alone?
-- Why are merge comparisons described by values rather than active main-array indices? (They use copied halves.)
-- Why can radix sort do substantial work without many key comparisons?
-- Why does first-occurrence binary search keep searching after a match?
-- Why does Kadane's algorithm work on an all-negative input without returning an empty subarray?
-- What does `lengths[i]` mean in LIS, and why do duplicate keys not extend it?
+- What is the difference between one swap and two main-array writes?
+- Why can trace storage use more memory than the underlying algorithm unless states are bounded (`MAX_TRACE_LIMIT`, windowed table rows)?
+- Why must 8-Puzzle Linear Conflict compute a minimum vertex cover instead of summing all inverted pairs naively?
+- Why do shortest-path algorithms (`bellman_ford`, `floyd_warshall`, `johnson_apsp`) need a small floating-point epsilon before flagging negative cycles?
+- Why does Prediction Mode resolve object node IDs (`n1`) to their displayed labels (`20`)?
 
-## Three independent extensions
+## Extending responsibly
 
-Do one at a time, writing tests before calling the work complete.
+Always run all verification gates before finalizing any edit:
 
-1. **Last occurrence:** extend the existing first-occurrence binary search to return the last duplicate match. Test either boundary, all-equal input and missing targets.
-2. **Explain the mistake:** extend the existing prediction mode with one targeted misconception explanation for each incorrect choice.
-3. **Compare input shapes:** extend the existing presets with a summary chart that compares the same sorts on several input shapes at the same size. Keep dataset generation separate from sorting.
-
-## Portfolio notes
-
-When adding your own algorithms or extending an existing trace runner, write targeted tests for boundary cases and document the exact behavior you implemented (such as snapshot isolation, complexity bounds, or heuristic assumptions).
+```powershell
+python scripts/generate_docs.py --check
+ruff check .
+pytest -v
+npm test
+node scripts/verify_pyodide.mjs
+```

@@ -91,9 +91,12 @@ class AlgorithmTests(unittest.TestCase):
                 run_algorithm("bubble", [], trace_limit=invalid)
 
     def test_comparison_runs_share_input_and_agree(self):
+        from algotrace.algorithms import CATALOG
+
         values = [8, -3, 8, 0]
         results = compare_sorts(values)
-        self.assertEqual(len(results), 14)
+        expected_sorts = sum(1 for spec in CATALOG.values() if spec.category == "sort" and spec.view == "array")
+        self.assertEqual(len(results), expected_sorts)
         self.assertEqual({tuple(result["result"]) for result in results}, {tuple(sorted(values))})
         self.assertEqual(values, [8, -3, 8, 0])
         self.assertTrue(all("events" not in result for result in results))

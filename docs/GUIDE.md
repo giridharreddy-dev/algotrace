@@ -1,107 +1,94 @@
 # AlgoTrace — Experiments, Counting Rules, CLI & API Reference
 
-> Detailed walkthroughs, counting methodology, CLI options, HTTP API endpoints, and browser-edition build instructions moved from `README.md`.
+> Detailed walkthroughs, counting methodology, CLI options, HTTP API endpoints, and browser-edition build instructions for all **401 algorithms**.
 
 ## Browser Edition Build (`dist-browser/`)
 
-The hosted GitHub Pages edition runs the Python algorithm source inside a Web Worker via a self-hosted Pyodide WebAssembly runtime (requires an initial network load; no backend server or API key needed):
+The hosted GitHub Pages edition executes all `11` pure-Python modules inside a Web Worker via a self-hosted Pyodide WebAssembly runtime (`pyodide` 314.0.7; requires initial page load with no backend server or API key):
 
 ```powershell
 npm ci --ignore-scripts
 npm run build
 ```
 
-This generates `dist-browser/`. Pushes to `main` trigger `.github/workflows/pages.yml` to run checks and publish GitHub Pages.
+This generates `dist-browser/` (`index.html`, `app.js`, `catalog.json`, `learning.mjs`, `renderers.mjs`, `browser-api.mjs`, `engine-worker.mjs`, `style.css`, `pyodide/`, and `python/algotrace/*.py`). Pushes to `main` trigger `.github/workflows/pages.yml` to run docs/lint/pytest/Node checks and publish GitHub Pages.
 
-## Local Windows Server Options
+## Local Server Options
 
-If Windows uses the Python launcher, replace `python` with `py -3`. To bind an alternate port:
+If Windows uses the Python launcher, replace `python` with `py -3`. To bind an alternate port or install as a standalone package:
 
 ```powershell
 python -m algotrace serve --port 8766
+# or after `pip install .`:
+algotrace serve --port 8765
 ```
 
-The server binds exclusively to `127.0.0.1` (`http://127.0.0.1:8765` by default) with Host/Origin validation for single-learner local use.
+The server binds exclusively to `127.0.0.1` with Host/Origin/CSP validation for local single-learner use.
 
-## Walkthrough Experiments
+## Walkthrough Experiments Across All 5 Visualizers
 
-### First Experiment
-1. Choose **Bubble sort** and enter `3, 2, 1`.
-2. Predict the first swap and click **Run experiment**.
-3. Step forward—the completed run records **3 comparisons, 3 swaps, and 6 main-array writes**.
-4. Choose **Sort input**, re-run, and compare the counts or use **Compare all sorts**.
-
-> Searches other than Linear search require ascending input (preprocessing is excluded from search counters). Linear search, jump search, and first-occurrence binary search return the first duplicate match.
-
-### Sample Datasets
-- **Kadane:** `-2, 1, -3, 4, -1, 2, 1, -5, 4` (max subarray sum `6` at indices `3–6`).
-- **LIS:** `10, 9, 2, 5, 3, 7, 101, 18` (length `4`).
-- **Two sum:** `2, 7, 11, 15` with target `9` (indices `0, 1`).
-- **Fixed window:** `1, 2, 3, 4` with window size `2` (best sum `7` at indices `2–3`).
-- **Rotation:** `1, 2, 3, 4, 5` with `2` positions (`[4, 5, 1, 2, 3]`; negative rotates left).
-- **AI Grid Search (`A*` vs Hill Climbing vs BFS):** Choose **AI search · 4**, pick **U-trap · local minimum** to see Hill Climbing get stuck while `A*` routes around obstacles, or **Weighted terrain** to compare `A*` (`cost 11`) vs BFS / Greedy Best-First (`cost 27`). Paint walls, cost-6 terrain, Start (`S`), or Goal (`G`) directly on the grid.
+1. **Array (`array`):** Choose **Bubble sort** (`3, 2, 1`), predict swaps, and inspect comparison vs write counts or **Compare all comparison/distribution sorts**.
+2. **2D AI Grid (`grid`):** Under **AI Search & Reasoning**, pick **A\* Search (2D Grid)** or **Hill Climbing**, switch presets (`U-trap`, `Weighted terrain`), and paint walls, cost-6 cells, Start (`S`), or Goal (`G`).
+3. **Graph & Tree SVG (`graph`):** Try **Dijkstra's Shortest Path**, **AVL Tree (Self-Balancing BST)**, or **Kruskal's MST** to inspect active vertices, rotation highlights, and relaxed edges.
+4. **Matrix / DP / ML / Crypto Tables (`table`):** Try **0/1 Knapsack DP**, **AES / Rijndael**, **CRC Remainder**, or **MLP Classifier** to follow active cell updates per iteration. *(Cryptography runners display an educational disclaimer and are not intended for production security.)*
+5. **Pointers & Structures (`structure`):** Try **Singly Linked List Traversal**, **Min Stack**, **Circular Queue**, **Tower of Hanoi**, or **Graham Scan** to watch pointer badges, pegs, boards, and geometric hulls update.
 
 ## Feature Mechanics
 
 ### Prediction Mode
 ![Prediction mode pauses before revealing the next operation](prediction.jpg)
 
-1. Run an experiment, turn on **Prediction mode**, and step with **Next** or **Play**.
-2. Playback pauses before comparisons/swaps to ask for the next indices, operation, or comparison relation; first answers are scored once while skips are counted separately.
-3. Scrubbing is disabled while Prediction mode is active; traces with omitted-event gaps are not quizzed across gaps.
+1. Run any experiment, toggle **Prediction mode**, and advance with **Next** or **Play**.
+2. Playback pauses before key steps across all 5 visualizers: array compare/swap operations, AI grid frontier selections, graph/tree vertices and active edges, table cell writes, and structure targets/pairs.
+3. Timeline scrubbing is disabled while Prediction Mode is active; traces with omitted-event caps do not quiz across gaps.
 
-### Side-by-Side Playback
-![Two-sort synchronized playback](paired.jpg)
+### Side-by-Side Playback & Reproducible Input Presets
+Choose **Left sort** and **Right sort** and click **Build comparison** to compare two array sorts on one input snapshot in lockstep. Expand **Input presets** (`nearly sorted`, `duplicate-heavy`, `all-equal`, `ascending`, `reverse`, `random`) with seed `0–4294967295` and size `2–32` for repeatable teaching datasets.
 
-Choose **Left sort** and **Right sort**, then **Build comparison**. Both share one input snapshot and advance one recorded event per algorithm per tick (completed traces hold their final frame). Counting-sort range violations report an error rather than showing a misleading pair.
+## Counting Rules & Frozen Limits
 
-### Reproducible Input Presets
-Expand **Input presets**, select a shape (`nearly sorted`, `duplicate-heavy`, `all-equal`, etc.), size (`2–32`), and deterministic seed (`0–4294967295`), then click **Apply preset**. Presets generate deterministic teaching data (not cryptographic randomness) separate from the manual 128-value cap.
-
-## Counting Rules & Limits
-
-- **Comparisons:** Counts explicit key/decision comparisons only (loop bounds, arithmetic, hash lookups, sorted checks are excluded; zero comparisons does not mean zero work).
-- **Swaps & Writes:** A swap increments swap count by 1 and main-array writes by 2; insertion/merge count writes instead of swaps. Auxiliary arrays/buckets/hash-maps/DP tables are shown separately from main-array writes.
-- **Algorithm Bounds:** Input accepts up to 128 integers between `-1,000,000` and `1,000,000`; counting sort enforces key span `<= 4096`.
-- **Trace & Chart Rules:** Web runs retain the first 500 trace events plus completion; bar heights normalize to `[min, max]` with explicit labels; comparison-based best highlighting excludes distribution sorts.
-- **Browser Notes:** Learning notes persist strictly in local browser storage; export Markdown/JSON copies if needed.
+- **Array Bounds (`core.py`):** Up to `128` integers (`-1,000,000..1,000,000`); counting/pigeonhole sort enforces key span `<= 4096`.
+- **Structured Input Bounds:** Graphs allow up to `16` vertices and `64` edges (`<= 8` vertices for exact exponential TSP solvers); text inputs allow up to `128` chars; tabular datasets allow up to `48` rows and `12` columns.
+- **Trace & Execution Safety:** Web runs retain up to `1000` trace events plus completion, enforce `MAX_ITERATIONS = 5000`, support mid-flight cancellation (**Cancel**), and cap HTTP/Worker execution timeouts (`30s` HTTP / `120s` cold Pyodide boot).
 
 ## Command-Line Interface
 
 ```powershell
+python -m algotrace list --category graph_tsp
 python -m algotrace run binary --values "1,3,5,7,9" --target 7
-python -m algotrace run merge --values "12,7,19,3,15,8,2,11"
 python -m algotrace run bubble --values "3,2,1" --compare
-python -m algotrace list --category array
-python -m algotrace list --category ai
 python -m algotrace run a_star --grid weighted
-python -m algotrace run hill_climbing --grid trap
-python -m algotrace run lis --values "10,9,2,5,3,7,101,18"
-python -m algotrace run sliding_window --values "1,2,3,4" --target 2
-python -m algotrace run rotate --values "1,2,3,4,5" --target -2
+python -m algotrace run avl_tree
+python -m algotrace run dijkstra
+python -m algotrace run knapsack_01 --params "{\"params\":{\"capacity\":7}}"
 ```
-
-> Use `--values=-3,-1,2` when passing leading negative numbers.
 
 ## Local HTTP API
 
-- `GET /api/catalog`: Algorithm metadata and pseudocode.
-- `POST /api/run`: JSON `{ "algorithm": "bubble", "values": [3, 2, 1] }` (optional `target`, or `grid` `{ rows, cols, start, goal, cells }` for AI search).
-- `POST /api/compare`: JSON `{ "values": [3, 2, 1] }` returning 14 sort summaries.
+- `GET /api/catalog`: Complete `401`-algorithm metadata and pseudocode dictionary.
+- `GET /api/categories`: Ordered `13` category identifiers and labels.
+- `POST /api/run`: JSON `{ "algorithm": "...", "values": [...], "target": ..., "grid": ..., "graph": ..., "text": ..., "pattern": ..., "dataset": ..., "params": ... }`.
+- `POST /api/compare`: JSON `{ "values": [3, 2, 1] }` returning array sort summaries.
 
-## Project Map & Development Notes
+## Project Map
 
 ```text
 algotrace/
-  algorithms.py     # Core searches, sorts, array techniques, and trace Recorder
-  extra.py          # Extended searches, sorts, DP, and array algorithms
-  ai_search.py      # 2D grid AI search (A*, Greedy BFS, Hill Climbing, BFS)
-  server.py         # Loopback HTTP/JSON server with Host/Origin/body checks
-  __main__.py       # CLI entrypoint
-  web/              # UI shell, 2D grid editor, learning.mjs helpers
-browser/            # Pyodide Web Worker + static site bundler
-tests/              # Python unittest suite + JS helper tests
-docs/               # Catalog, guide, architecture questions, and verification logs
+  core.py               # Frozen categories, bounds, validators, Recorder
+  algorithms.py         # Unified catalog registry, dispatcher, legacy 6 runners
+  extra.py              # Extended legacy sorts, searches, arrays
+  ai_search.py          # Legacy 2D grid AI search (A*, Greedy BFS, Hill Climbing, BFS)
+  dsa_linear.py         # Extended sorts, searches, arrays, linked lists, stacks, queues (65)
+  trees_graphs.py       # Binary/balanced trees, heaps, graph & TSP algorithms (80)
+  design_techniques.py  # D&C, greedy, DP, backtracking, branch & bound, randomized (59)
+  ai_suite.py           # Search, heuristic search, game trees, CSP, logic & AI lab (35)
+  ml_suite.py           # JNTUA R23 ML Lab, neural nets, SVM, ensembles, PCA/LDA, RL (42)
+  sec_net_cs.py         # Cryptography, networks, strings, OS, geometry, compilers (84)
+  server.py             # Loopback HTTP/JSON server with security headers & error recovery
+  __main__.py           # CLI entrypoint (`serve`, `list`, `run`)
+  web/                  # UI shell, 5 visualizers (renderers.mjs), learning.mjs
+browser/                # Self-hosted Pyodide Web Worker + static dist-browser builder
+scripts/                # Doc generator (generate_docs.py), benchmark, Pyodide verifier
+tests/                  # Pytest suite (400+ tests) + Node test suite (learning & renderers)
+docs/                   # ALGORITHMS.md, GUIDE.md, LEARNING.md, PROGRESS_TRACKER.md, VERIFICATION.md
 ```
-
-AlgoTrace was developed with AI assistance as an educational algorithm lab. See [LEARNING.md](LEARNING.md) for guided study exercises and [VERIFICATION.md](VERIFICATION.md) for browser checks.

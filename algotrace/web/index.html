@@ -12,20 +12,22 @@
   <aside class="rail">
     <a class="brand" href="./" aria-label="AlgoTrace home"><span class="brand-mark" aria-hidden="true">[a]</span><strong>algotrace<span>THE ALGORITHM LAB</span></strong></a>
     <div class="rail-caption">YOUR WORKSPACE</div>
-    <div class="rail-item selected"><span>◫</span> Algorithm explorer <b id="rail-count">36</b></div>
+    <div class="rail-item selected"><span>◫</span> Algorithm explorer <b id="rail-count">401</b></div>
     <div class="rail-note"><span class="tiny-label">THE PRACTICE LOOP</span><ol><li>Predict the next step.</li><li>Run the algorithm.</li><li>Explain what changed.</li><li>Try another input.</li></ol></div>
     <div class="rail-bottom"><span class="online-dot"></span> <span id="engine-label">Runs on your machine</span><small id="engine-sub">Python · No external dependencies</small></div>
   </aside>
   <main>
     <header><div class="breadcrumb">Workspace <span>/</span> Algorithm explorer</div><span class="edition">LEARN BY OBSERVING <i>↗</i></span></header>
-    <section class="intro"><div><span class="eyebrow">LESS GUESSING. MORE UNDERSTANDING.</span><h1>See why code <em>works.</em></h1><p>Slow down an algorithm. Follow the decisions.<br>Build an explanation you can call your own.</p></div><div class="intro-stamp"><b id="catalog-count">36</b><span>ALGORITHMS<br>ONE CLEAR VIEW</span></div></section>
+    <section class="intro"><div><span class="eyebrow">LESS GUESSING. MORE UNDERSTANDING.</span><h1>See why code <em>works.</em></h1><p>Slow down an algorithm. Follow the decisions.<br>Build an explanation you can call your own.</p></div><div class="intro-stamp"><b id="catalog-count">401</b><span>ALGORITHMS<br>ONE CLEAR VIEW</span></div></section>
     <div class="workspace">
       <section class="panel controls-panel" aria-labelledby="setup-title">
         <div class="panel-heading"><span class="step-badge">01</span><h2 id="setup-title">Set up your experiment</h2></div>
         <form id="run-form" novalidate>
-          <label for="category">Category</label><select id="category"><option value="all">All algorithms</option><option value="sort">Sorting · 14</option><option value="search">Searching · 8</option><option value="array">Array techniques · 10</option><option value="ai">AI search · 4</option></select>
-          <label class="filter-label" for="algorithm-filter">Find an algorithm</label><input id="algorithm-filter" type="search" placeholder="Try a_star, hill, heap, two sum…" autocomplete="off"><p id="filter-count" class="field-help" role="status"></p>
+          <label for="category">Category</label><select id="category"><option value="all">All algorithms</option></select>
+          <label class="filter-label" for="algorithm-filter">Find an algorithm or tag</label><input id="algorithm-filter" type="search" placeholder="Try dijkstra, id3, rsa, kmp, quick…" autocomplete="off"><p id="filter-count" class="field-help" role="status"></p>
           <label for="algorithm">Algorithm</label><select id="algorithm" disabled><option value="bubble">Loading algorithms…</option></select>
+          <p id="disclaimer-banner" class="disclaimer-banner" role="note" hidden></p>
+          <div id="algo-meta" class="algo-meta" hidden></div>
           <div id="array-controls">
             <div class="label-line"><label for="values">Your numbers</label><span id="input-count">8 values</span></div>
             <textarea id="values" rows="3" spellcheck="false" aria-describedby="input-help">12, 7, 19, 3, 15, 8, 2, 11</textarea>
@@ -50,7 +52,30 @@
             </div>
             <div class="sample-buttons"><button type="button" id="grid-reset">Reset preset ↻</button><button type="button" id="grid-clear">Clear walls</button></div>
           </div>
-          <button type="submit" class="primary" id="run-button">Run experiment <span>↗</span></button>
+          <div id="graph-controls" hidden>
+            <label class="filter-label" for="graph-preset">Graph preset</label>
+            <select id="graph-preset"><option value="weighted_dag">Weighted directed graph (A→F)</option><option value="undirected_mst">Undirected weighted graph (MST)</option><option value="flow_network">Flow network (S→T)</option><option value="algorithm_default">Algorithm default graph</option></select>
+            <label class="filter-label" for="graph-input">Graph JSON (max 16 nodes, 64 edges)</label>
+            <textarea id="graph-input" class="json-editor" rows="5" spellcheck="false"></textarea>
+          </div>
+          <div id="text-controls" hidden>
+            <label class="filter-label" for="text-input">Text / message / expression</label>
+            <input id="text-input" type="text" maxlength="128" autocomplete="off">
+            <label class="filter-label" for="pattern-input">Pattern / key / secondary string</label>
+            <input id="pattern-input" type="text" maxlength="128" autocomplete="off">
+          </div>
+          <div id="dataset-controls" hidden>
+            <label class="filter-label" for="dataset-input">Dataset JSON (max 48 rows)</label>
+            <textarea id="dataset-input" class="json-editor" rows="5" spellcheck="false"></textarea>
+          </div>
+          <div id="params-controls" hidden>
+            <label class="filter-label" for="params-input">Parameters JSON</label>
+            <textarea id="params-input" class="json-editor" rows="3" spellcheck="false">{}</textarea>
+          </div>
+          <div class="run-actions">
+            <button type="submit" class="primary" id="run-button">Run experiment <span>↗</span></button>
+            <button type="button" class="cancel-btn" id="cancel-run" hidden>Cancel</button>
+          </div>
           <p id="error" class="error" role="alert" hidden></p>
         </form>
         <div class="algorithm-note"><span class="tiny-label">WHAT TO NOTICE</span><p id="algorithm-note"></p></div>
@@ -63,11 +88,14 @@
         <div id="chart-legend" class="chart-legend"><span><i class="legend-neutral"></i>Array value</span><span><i class="legend-active"></i>Active step</span><span class="index-note">Labels below bars are indices</span></div>
         <div id="grid-view" class="grid-view" hidden aria-label="2D AI search grid"></div>
         <div id="grid-legend" class="chart-legend grid-legend" hidden><span><i class="legend-start"></i>Start (S)</span><span><i class="legend-goal"></i>Goal (G)</span><span><i class="legend-wall"></i>Wall</span><span><i class="legend-weight"></i>Cost 6</span><span><i class="legend-open"></i>Frontier</span><span><i class="legend-closed"></i>Explored</span><span><i class="legend-active"></i>Active</span><span><i class="legend-path"></i>Path</span></div>
-        <div class="narration"><span class="pulse-icon">↳</span><div><span class="tiny-label" id="step-label">BEFORE YOU RUN</span><p id="message" aria-live="polite">Which value will move to the end of the first pass?</p></div></div>
+        <div id="graph-view" class="visual-stage" hidden aria-label="Graph topology visualization"></div>
+        <div id="table-view" class="visual-stage table-stage" hidden aria-label="DP and matrix table visualization"></div>
+        <div id="structure-view" class="visual-stage" hidden aria-label="Linear, tree, and geometric structure visualization"></div>
+        <div class="narration"><span class="pulse-icon">↳</span><div><span class="tiny-label" id="step-label">WHY &amp; WHAT HAPPENS</span><p id="message" aria-live="polite">Which value will move to the end of the first pass?</p></div></div>
+        <div class="timeline"><input id="step-range" type="range" min="0" max="0" value="0" aria-label="Trace step" disabled><div class="playback"><div class="transport"><button id="reset" aria-label="Go to first step" disabled>↤</button><button id="previous" aria-label="Previous step" disabled>←</button><button id="play" class="play" disabled>Play trace ▷</button><button id="next" aria-label="Next step" disabled>→</button></div><label class="speed-label" for="speed">Speed <select id="speed"><option value="1000">Slow</option><option value="600" selected>Normal</option><option value="200">Fast</option></select></label></div></div>
         <section id="prediction-panel" class="prediction-panel" hidden aria-labelledby="prediction-question"><span class="tiny-label">PREDICT BEFORE REVEALING</span><h3 id="prediction-question" tabindex="-1"></h3><div id="prediction-answers" class="prediction-answers" role="group" aria-labelledby="prediction-question"></div><p id="prediction-feedback" role="status"></p><div class="prediction-actions"><button id="prediction-skip">Skip and reveal</button><button id="prediction-continue" class="secondary" hidden>Continue to step →</button></div></section>
         <section id="working-state" class="working-state" hidden aria-label="Algorithm working state"><span class="tiny-label">WORKING STATE</span><dl id="state-values"></dl></section>
         <p class="trace-warning" id="trace-warning" hidden></p>
-        <div class="timeline"><input id="step-range" type="range" min="0" max="0" value="0" aria-label="Trace step" disabled><div class="playback"><div class="transport"><button id="reset" aria-label="Go to first step" disabled>↤</button><button id="previous" aria-label="Previous step" disabled>←</button><button id="play" class="play" disabled>Play trace ▷</button><button id="next" aria-label="Next step" disabled>→</button></div><label class="speed-label" for="speed">Speed <select id="speed"><option value="1000">Slow</option><option value="600" selected>Normal</option><option value="200">Fast</option></select></label></div></div>
         <div class="trace-footer"><span id="result">Your result will appear here.</span><button id="export-run" disabled>Export run ↓</button></div>
       </section>
     </div>
@@ -84,10 +112,10 @@
     </section>
     <div class="lower-grid">
       <section class="panel code-panel"><div class="section-label"><span class="step-badge">03</span><h2>Follow the logic</h2><span>PSEUDOCODE</span></div><ol id="pseudocode" class="pseudocode"></ol><div class="complexity" id="complexity"></div><p class="counting-note">Counts track explicit key comparisons, not loop checks, arithmetic or hash lookups. A swap is two main-array writes. Auxiliary updates and trace storage are excluded. Zero comparisons does not mean zero work.</p></section>
-      <section class="panel compare-panel"><div class="section-label"><span class="step-badge">04</span><h2>Compare the work</h2></div><p class="muted-text">Same input. Fourteen sorts. Compare key operations; distribution sorts also do bucket/count work that these counters omit.</p><button class="secondary" id="compare">Compare all sorts ↗</button><div id="compare-results" aria-live="polite"><div class="compare-placeholder">A nearly sorted array can tell a different story.<br>Try it, then compare.</div></div><p id="compare-error" class="error" role="alert" hidden></p></section>
+      <section class="panel compare-panel"><div class="section-label"><span class="step-badge">04</span><h2>Compare the work</h2></div><p class="muted-text">Same input. Every array sort. Compare key operations; distribution sorts also do bucket/count work that these counters omit.</p><button class="secondary" id="compare">Compare all sorts ↗</button><div id="compare-results" aria-live="polite"><div class="compare-placeholder">A nearly sorted array can tell a different story.<br>Try it, then compare.</div></div><p id="compare-error" class="error" role="alert" hidden></p></section>
     </div>
     <section class="panel reflection"><div><span class="eyebrow muted">MAKE THE LEARNING YOURS</span><h2>What did you notice?</h2><p>Predict, explain, then revisit. Notes stay in this browser.</p></div><div class="reflection-editor"><label class="sr-only" for="notes">Your learning notes</label><textarea id="notes" rows="3" placeholder="Why did this algorithm do more work on this input? What would change with duplicates?"></textarea><div><span id="note-status" role="status">Not saved yet</span><button class="secondary" id="save-notes">Save note</button><button id="export-notes">Download notes ↓</button></div></div></section>
-    <footer><strong>AlgoTrace</strong><span>Understand the process. Own the explanation.</span><span>Offline · Python standard library · v2.2</span></footer>
+    <footer><strong>AlgoTrace</strong><span>Understand the process. Own the explanation.</span><span>Offline · Python standard library · v2.3</span></footer>
   </main>
 </body>
 </html>

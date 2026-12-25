@@ -99,7 +99,7 @@ class AISearchTests(unittest.TestCase):
             self.assertIn(f"`{key}`", doc_text)
         build_script = (ROOT / "browser" / "build-pages.mjs").read_text(encoding="utf-8")
         self.assertIn("'ai_search.py'", build_script)
-        self.assertIn("length!==36", build_script)
+        self.assertIn("Object.keys(catalogue).length<36", build_script)
         worker_script = (ROOT / "browser" / "engine-worker.mjs").read_text(encoding="utf-8")
         self.assertIn("isinstance(payload, dict)", worker_script)
         self.assertIn("browser_handle", worker_script)

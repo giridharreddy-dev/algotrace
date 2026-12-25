@@ -1,10 +1,33 @@
 'use strict';
 import {makePreset, makeGridPreset, buildPrediction, gradePrediction, pairAt} from './learning.mjs';
+import {
+  CATEGORY_ORDER,
+  GRAPH_PRESETS,
+  buildCategoryCounts,
+  renderGraph,
+  renderTable,
+  renderStructure,
+  validateStructuredInputs,
+} from './renderers.mjs';
 const $ = id => document.getElementById(id);
 let catalog = {}, run = null, position = 0, timer = null, busy = false;
-let currentAlgorithm = null;
+let currentAlgorithm = null, activeRunController = null;
 let gridState = makeGridPreset('trap'), gridTool = 'wall';
-const familyLabels = {sort:'Sorting',search:'Searching',array:'Array techniques',ai:'AI search'};
+const familyLabels = Object.fromEntries(CATEGORY_ORDER);
+const RENDER_ONLY_STATE_KEYS = new Set([
+  'view', 'grid', 'scores', 'nodes', 'edges', 'directed', 'weighted', 'positions',
+  'active_nodes', 'active_edges', 'visited_nodes', 'frontier_nodes', 'colors',
+  'headers', 'rows', 'row_labels', 'active_cells',
+  'struct_type', 'items', 'pointers', 'active_indices', 'bounds', 'hull',
+]);
+function effectiveInputMode(spec) {
+  if (!spec) return 'array';
+  return spec.category === 'ai' && (spec.input_mode || 'array') === 'array' ? 'grid' : (spec.input_mode || 'array');
+}
+function effectiveView(spec) {
+  if (!spec) return 'array';
+  return spec.category === 'ai' && (spec.view || 'array') === 'array' ? 'grid' : (spec.view || 'array');
+}
 const NOTE_KEY = 'algotrace.notes.v1';
 let pendingPrediction = null, practiceAnswers = new Map();
 let practiceScore = {answered:0,correct:0,skipped:0};
@@ -19,11 +42,38 @@ function parseValues() {
   if (values.some(value => !Number.isSafeInteger(value) || Math.abs(value) > 1000000)) throw new Error('Each number must be between -1000000 and 1000000.');
   return values;
 }
-async function request(path, payload) {
-  const response = await fetch(`.${path}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
-  return data;
+async function request(path, payload, options = {}) {
+  const controller = new AbortController();
+  const timeoutMs = Number.isFinite(options?.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 30000;
+  let timedOut = false;
+  const externalSignal = options?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, {once: true});
+  }
+  const timerId = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  try {
+    const response = await fetch(`.${path}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = {error: text || `The request failed (HTTP ${response.status}).`}; }
+    if (!response.ok) throw new Error(data.error || `The request could not be completed (HTTP ${response.status}).`);
+    return data;
+  } catch (error) {
+    if (error?.name === 'AbortError' && timedOut) {
+      throw new Error('Request timed out after 30 seconds. Try smaller inputs or cancel.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timerId);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
 }
 function stop() { if (timer !== null) clearInterval(timer); timer = null; $('play').textContent = 'Play trace ▷'; }
 function chart(values, active = [], window = null, rootId = 'chart', scale = null) {
@@ -103,33 +153,72 @@ function editGridCell(r, c) {
 }
 function formatWorkingValue(key, value) {
   if (key === 'scores' && value && typeof value === 'object') return `${Object.keys(value).length} scored cell(s)`;
-  return JSON.stringify(value);
+  const raw = JSON.stringify(value);
+  return raw && raw.length > 300 ? `${raw.slice(0, 297)}…` : raw;
 }
-function setStatLabels(isAI) {
-  const labels = isAI
-    ? ['COMPARISONS', 'FRONTIER', 'EXPANDED', 'PATH COST']
-    : ['COMPARISONS', 'SWAPS', 'ARRAY WRITES', 'INPUT SIZE'];
+function setStatLabels(view) {
+  const byView = {
+    grid: ['COMPARISONS', 'FRONTIER', 'EXPANDED', 'PATH COST'],
+    graph: ['COMPARISONS', 'VISITED', 'FRONTIER', 'NODES'],
+    table: ['COMPARISONS', 'SWAPS', 'TABLE WRITES', 'ROWS'],
+    structure: ['COMPARISONS', 'SWAPS', 'WRITES', 'ITEMS'],
+    array: ['COMPARISONS', 'SWAPS', 'ARRAY WRITES', 'INPUT SIZE'],
+  };
+  const labels = byView[view] || byView.array;
   labels.forEach((label, idx) => $(`stat-label-${idx}`).textContent = label);
+}
+function setViewVisibility(view) {
+  $('chart').hidden = $('chart-legend').hidden = view !== 'array';
+  $('grid-view').hidden = $('grid-legend').hidden = view !== 'grid';
+  $('graph-view').hidden = view !== 'graph';
+  $('table-view').hidden = view !== 'table';
+  $('structure-view').hidden = view !== 'structure';
+}
+function setInputVisibility(mode) {
+  $('array-controls').hidden = mode !== 'array';
+  $('grid-controls').hidden = mode !== 'grid';
+  $('graph-controls').hidden = mode !== 'graph';
+  $('text-controls').hidden = mode !== 'text_pair';
+  $('dataset-controls').hidden = mode !== 'dataset';
+  $('params-controls').hidden = mode !== 'params' && mode !== 'dataset';
 }
 function render() {
   if (!run) return;
   const event = run.events[position];
-  if (run.category === 'ai') {
+  const spec = catalog[run.algorithm];
+  const view = effectiveView(spec || {category: run.category, view: run.view});
+  setViewVisibility(view);
+  setStatLabels(view);
+  if (view === 'grid') {
     renderGrid(run.grid, event.state);
     $('comparisons').textContent = event.counts.comparisons;
     $('swaps').textContent = (event.state?.open || []).length;
     $('writes').textContent = event.state?.expanded ?? 0;
     $('size').textContent = event.state?.cost ?? '—';
+  } else if (view === 'graph') {
+    renderGraph($('graph-view'), event.state);
+    $('comparisons').textContent = event.counts.comparisons;
+    $('swaps').textContent = (event.state?.visited_nodes || []).length;
+    $('writes').textContent = (event.state?.frontier_nodes || []).length;
+    $('size').textContent = (event.state?.nodes || []).length;
+  } else if (view === 'table') {
+    renderTable($('table-view'), event.state);
+    ['comparisons', 'swaps', 'writes'].forEach(key => $(key).textContent = event.counts[key]);
+    $('size').textContent = (event.state?.rows || []).length;
+  } else if (view === 'structure') {
+    renderStructure($('structure-view'), event.state);
+    ['comparisons', 'swaps', 'writes'].forEach(key => $(key).textContent = event.counts[key]);
+    $('size').textContent = (event.state?.items || []).length;
   } else {
     chart(event.array, event.active, event.window);
     ['comparisons','swaps','writes'].forEach(key => $(key).textContent = event.counts[key]);
     $('size').textContent = run.input.length;
   }
   $('step-range').value = position;
-  $('step-label').textContent = `STEP ${position + 1} / ${run.events.length} · ${event.kind.toUpperCase()}`;
+  $('step-label').textContent = `STEP ${position + 1} / ${run.events.length} · ${event.kind.toUpperCase()} · WHY & WHAT HAPPENS`;
   $('message').textContent = event.message;
   $('status').textContent = event.kind === 'complete' ? 'Experiment complete' : 'Exploring the trace';
-  const stateEntries = Object.entries(event.state || {}).filter(([key]) => !(run.category === 'ai' && ['grid', 'scores'].includes(key)));
+  const stateEntries = Object.entries(event.state || {}).filter(([key]) => !RENDER_ONLY_STATE_KEYS.has(key));
   $('working-state').hidden = !stateEntries.length;
   $('state-values').replaceChildren(...stateEntries.flatMap(([key,value]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = key.replaceAll('_',' '); dd.textContent = formatWorkingValue(key, value); return [dt,dd]; }));
   refreshSingleControls();
@@ -137,7 +226,7 @@ function render() {
   document.querySelectorAll('#pseudocode li').forEach((line, index) => line.classList.toggle('current', index + 1 === event.line));
   if (event.kind !== 'complete') {
     $('result').textContent = 'Pause before stepping. Can you predict the next decision?';
-  } else if (run.category === 'ai') {
+  } else if (view === 'grid' && run.result && typeof run.result === 'object' && 'found' in run.result) {
     const res = run.result;
     $('result').textContent = res.found
       ? `Path found: ${res.steps} step(s), cost ${res.cost}, expanded ${res.expanded} node(s).`
@@ -145,7 +234,7 @@ function render() {
         ? `Stopped at local minimum (${res.stuck_at[0]}, ${res.stuck_at[1]}) after ${res.expanded} expanded node(s).`
         : `No path to goal (${res.expanded} node(s) explored).`;
   } else {
-    $('result').textContent = run.category === 'sort' ? `Sorted: [${run.result.join(', ')}]` : run.category === 'search' ? (run.result === -1 ? 'Result: target not found' : `Result: match at index ${run.result}`) : `Result: ${JSON.stringify(run.result)}`;
+    $('result').textContent = run.category === 'sort' && Array.isArray(run.result) ? `Sorted: [${run.result.join(', ')}]` : run.category === 'search' && typeof run.result === 'number' ? (run.result === -1 ? 'Result: target not found' : `Result: match at index ${run.result}`) : `Result: ${JSON.stringify(run.result)}`;
   }
 }
 
@@ -277,21 +366,35 @@ function renderDual() {
 
 function populateDualSelects() {
   for (const side of ['left','right']) {
-    $(`dual-${side}`).replaceChildren(...Object.entries(catalog).filter(([,spec])=>spec.category==='sort').map(([key,spec])=>{
+    $(`dual-${side}`).replaceChildren(...Object.entries(catalog).filter(([,spec])=>spec.category==='sort' && effectiveView(spec)==='array').map(([key,spec])=>{
       const option=document.createElement('option'); option.value=key; option.textContent=spec.title; return option;
     }));
     $(`dual-${side}`).value = side === 'left' ? 'bubble' : 'merge';
   }
 }
+function populateCategories() {
+  const prev = $('category').value;
+  const allOpt = document.createElement('option');
+  allOpt.value = 'all';
+  allOpt.textContent = `All algorithms · ${Object.keys(catalog).length}`;
+  const options = [allOpt, ...buildCategoryCounts(catalog).map(entry => {
+    const opt = document.createElement('option');
+    opt.value = entry.id;
+    opt.textContent = `${entry.label} · ${entry.count}`;
+    return opt;
+  })];
+  $('category').replaceChildren(...options);
+  if ([...$('category').options].some(o => o.value === prev)) $('category').value = prev;
+}
 function filterAlgorithms() {
   const category = $('category').value, query = $('algorithm-filter').value.trim().toLowerCase();
   const previous = $('algorithm').value;
-  const matches = Object.entries(catalog).filter(([key,spec]) => (category === 'all' || spec.category === category) && `${spec.title} ${key}`.toLowerCase().includes(query));
+  const matches = Object.entries(catalog).filter(([key,spec]) => (category === 'all' || spec.category === category) && `${spec.title} ${key} ${(spec.tags || []).join(' ')}`.toLowerCase().includes(query));
   const groups = [];
-  ['sort','search','array','ai'].forEach(cat => {
+  CATEGORY_ORDER.map(([id]) => id).forEach(cat => {
     const entries = matches.filter(([,spec]) => spec.category === cat);
     if (!entries.length) return;
-    const group = document.createElement('optgroup'); group.label = familyLabels[cat];
+    const group = document.createElement('optgroup'); group.label = familyLabels[cat] || cat;
     entries.forEach(([key,spec]) => { const option = document.createElement('option'); option.value = key; option.textContent = spec.title; group.append(option); });
     groups.push(group);
   });
@@ -299,7 +402,7 @@ function filterAlgorithms() {
   $('filter-count').textContent = `${matches.length} of ${Object.keys(catalog).length} algorithms`;
   $('algorithm').disabled = !matches.length;
   $('run-button').disabled = !matches.length;
-  if (!matches.length) { clearRun(); $('trace-title').textContent = 'No algorithms found'; $('algorithm-note').textContent = 'Try another name or choose All algorithms.'; $('pseudocode').replaceChildren(); $('complexity').replaceChildren(); $('target-group').hidden = true; currentAlgorithm = null; return; }
+  if (!matches.length) { clearRun(); $('trace-title').textContent = 'No algorithms found'; $('algorithm-note').textContent = 'Try another name or choose All algorithms.'; $('pseudocode').replaceChildren(); $('complexity').replaceChildren(); $('target-group').hidden = true; $('disclaimer-banner').hidden = true; $('algo-meta').hidden = true; currentAlgorithm = null; return; }
   if (matches.some(([key]) => key === previous)) $('algorithm').value = previous;
   else $('algorithm').value = matches.some(([key]) => key === 'bubble') ? 'bubble' : matches[0][0];
   setupAlgorithm();
@@ -307,25 +410,69 @@ function filterAlgorithms() {
 function setupAlgorithm() {
   stop(); run = null; position = 0;
   const spec = catalog[$('algorithm').value]; if (!spec) return;
-  const isAI = spec.category === 'ai';
+  const inputMode = effectiveInputMode(spec);
+  const view = effectiveView(spec);
   const changed = currentAlgorithm !== $('algorithm').value;
   currentAlgorithm = $('algorithm').value;
-  $('array-controls').hidden = isAI;
-  $('grid-controls').hidden = !isAI;
-  $('chart').hidden = $('chart-legend').hidden = isAI;
-  $('grid-view').hidden = $('grid-legend').hidden = !isAI;
-  setStatLabels(isAI);
-  $('target-group').hidden = spec.category !== 'search' && !spec.parameter;
+  setInputVisibility(inputMode);
+  setViewVisibility(view);
+  setStatLabels(view);
+  $('target-group').hidden = inputMode !== 'array' || (spec.category !== 'search' && !spec.parameter);
   $('target-label').textContent = spec.parameter || 'Target value';
-  if (changed && !isAI) $('target').value = spec.parameter_default;
+  if (changed && inputMode === 'array') $('target').value = spec.parameter_default;
+
+  $('disclaimer-banner').textContent = spec.educational_disclaimer || '';
+  $('disclaimer-banner').hidden = !spec.educational_disclaimer;
+  const chips = [
+    ...(spec.prerequisites || []).map(text => ({text: `Prereq: ${text}`, cls: 'prereq-chip'})),
+    ...(spec.tags || []).map(text => ({text, cls: 'tag-chip'})),
+  ];
+  $('algo-meta').replaceChildren(...chips.map(item => { const span = document.createElement('span'); span.className = item.cls; span.textContent = item.text; return span; }));
+  $('algo-meta').hidden = !chips.length;
+
+  const defaults = spec.defaults || {};
+  if (changed) {
+    if (defaults.values && inputMode === 'array') $('values').value = defaults.values.join(', ');
+    if (inputMode === 'graph') {
+      const defGraph = defaults.graph || GRAPH_PRESETS.weighted_dag;
+      $('graph-preset').value = 'algorithm_default';
+      $('graph-input').value = JSON.stringify(defGraph, null, 2);
+    }
+    if (inputMode === 'text_pair') {
+      $('text-input').value = defaults.text ?? '';
+      $('pattern-input').value = defaults.pattern ?? '';
+    }
+    if (inputMode === 'dataset') {
+      $('dataset-input').value = JSON.stringify(defaults.dataset ?? [], null, 2);
+      $('params-input').value = JSON.stringify(defaults.params ?? {}, null, 2);
+    }
+    if (inputMode === 'params') {
+      $('params-input').value = JSON.stringify(defaults.params ?? {}, null, 2);
+    }
+  }
+
   $('trace-title').textContent = spec.title; $('algorithm-note').textContent = spec.note;
   $('pseudocode').replaceChildren(...spec.pseudocode.map(text => { const li = document.createElement('li'); li.textContent = text; return li; }));
   $('complexity').replaceChildren(...[['Best',spec.best],['Average',spec.average],['Worst',spec.worst],['Extra space',spec.space]].map(([label,value]) => { const div = document.createElement('div'); div.textContent = label; const strong = document.createElement('strong'); strong.textContent = value; div.append(strong); return div; }));
   clearRun(); showError('error','');
-  if (isAI) {
+  if (view === 'grid') {
     renderGrid(gridState);
     $('comparisons').textContent = '0'; $('swaps').textContent = '0'; $('writes').textContent = '0'; $('size').textContent = '—';
-    $('message').textContent = 'Edit walls or pick a map preset, then run the AI search trace.';
+    $('message').textContent = 'Edit walls or pick a map preset, then run the trace.';
+  } else if (view === 'graph') {
+    let preview = defaults.graph || GRAPH_PRESETS.weighted_dag;
+    try { preview = validateStructuredInputs('graph', {graphText: $('graph-input').value}).graph; } catch {}
+    const isWeighted = (preview.edges || []).some(e => (Array.isArray(e) && e.length >= 3) || (e && typeof e === 'object' && (e.weight !== undefined || e.label !== undefined)));
+    renderGraph($('graph-view'), {nodes: preview.nodes || [], edges: preview.edges || [], directed: Boolean(preview.directed), weighted: isWeighted, positions: preview.positions});
+    $('message').textContent = 'Inspect or edit the graph JSON, then run the trace.';
+  } else if (view === 'table') {
+    $('table-view').replaceChildren();
+    const empty = document.createElement('div'); empty.className = 'empty-chart'; empty.textContent = 'Click Run experiment to build and animate the table trace.'; $('table-view').append(empty);
+    $('message').textContent = 'Configure inputs and run to inspect step-by-step table updates.';
+  } else if (view === 'structure') {
+    $('structure-view').replaceChildren();
+    const empty = document.createElement('div'); empty.className = 'empty-chart'; empty.textContent = 'Click Run experiment to inspect nodes, pointers, or geometric state.'; $('structure-view').append(empty);
+    $('message').textContent = 'Configure inputs and run to step through structural mutations.';
   } else {
     try { const vals = parseValues(); $('size').textContent = vals.length; chart(vals); } catch { $('size').textContent = '—'; chart([]); }
     $('message').textContent = spec.category === 'search' ? 'Where do you expect the target to be? Predict before running.' : spec.category === 'sort' ? 'Which values will be compared first? Predict before running.' : 'What result do you predict? Follow the working state as it changes.';
@@ -339,27 +486,33 @@ function clearRun() {
   const spec = catalog[$('algorithm').value];
   if (spec?.category === 'ai') $('size').textContent = '—';
   $('step-range').value = 0; $('step-range').max = 0;
-  $('status').textContent = 'Ready to explore'; $('step-label').textContent = 'BEFORE YOU RUN'; $('result').textContent = 'Your result will appear here.'; $('trace-warning').hidden = true;
+  $('status').textContent = 'Ready to explore'; $('step-label').textContent = 'WHY & WHAT HAPPENS'; $('result').textContent = 'Your result will appear here.'; $('trace-warning').hidden = true;
   $('working-state').hidden = true; $('state-values').replaceChildren();
   document.querySelectorAll('#pseudocode li').forEach(line => line.classList.remove('current'));
   refreshSingleControls();
 }
 function inputChanged() {
   clearRun(); clearDual(); $('compare-results').replaceChildren(); showError('error',''); showError('compare-error','');
-  const isAI = catalog[$('algorithm').value]?.category === 'ai';
+  const view = effectiveView(catalog[$('algorithm').value]);
+  const isArrayView = view === 'array';
   try {
     const values = parseValues();
     $('input-count').textContent = `${values.length} values`;
-    if (!isAI) { $('size').textContent = values.length; chart(values); $('message').textContent = 'Input changed. Run a new experiment to inspect this array.'; }
+    if (isArrayView) { $('size').textContent = values.length; chart(values); $('message').textContent = 'Input changed. Run a new experiment to inspect this array.'; }
   } catch (error) {
     $('input-count').textContent = 'Check input';
-    if (!isAI) { $('size').textContent = '—'; chart([]); $('message').textContent = error.message; }
+    if (isArrayView) { $('size').textContent = '—'; chart([]); $('message').textContent = error.message; }
   }
 }
 function setBusy(value) {
   busy = value;
   if (value) { stop(); stopDual(); }
-  ['category','algorithm-filter','algorithm','values','target','run-button','compare','sample-random','sort-input','preset-kind','preset-size','preset-seed','apply-preset','prediction-mode','dual-left','dual-right','dual-run','grid-preset','grid-reset','grid-clear'].forEach(id => $(id).disabled = value);
+  const cancelBtn = $('cancel-run');
+  if (cancelBtn) {
+    cancelBtn.hidden = !(value && activeRunController);
+    cancelBtn.disabled = !(value && activeRunController);
+  }
+  ['category','algorithm-filter','algorithm','values','target','run-button','compare','sample-random','sort-input','preset-kind','preset-size','preset-seed','apply-preset','prediction-mode','dual-left','dual-right','dual-run','grid-preset','grid-reset','grid-clear','graph-preset','graph-input','text-input','pattern-input','dataset-input','params-input'].forEach(id => $(id).disabled = value);
   document.querySelectorAll('#grid-tools button').forEach(btn => btn.disabled = value);
   if (!value && !$('algorithm').value) { $('algorithm').disabled = true; $('run-button').disabled = true; }
   if (value) ['step-range','play','previous','next','reset','export-run'].forEach(id => $(id).disabled = true);
@@ -372,23 +525,80 @@ $('run-form').addEventListener('submit', async event => {
   try {
     const algorithm = $('algorithm').value, spec = catalog[algorithm];
     if (!spec) throw new Error('Choose an algorithm before running.');
+    const inputMode = effectiveInputMode(spec);
     let payload;
-    if (spec.category === 'ai') {
+    if (inputMode === 'grid') {
       payload = {algorithm, values: [], grid: gridState};
-    } else {
+    } else if (inputMode === 'array') {
       const values = parseValues();
       const needsParameter = spec.category === 'search' || spec.parameter;
       const target = needsParameter ? Number($('target').value) : null;
       if (needsParameter && (!$('target').value.trim() || !Number.isInteger(target))) throw new Error('Enter an integer parameter.');
       payload = {algorithm, values, target};
+    } else {
+      const structured = validateStructuredInputs(inputMode, {
+        graphText: $('graph-input').value,
+        text: $('text-input').value,
+        pattern: $('pattern-input').value,
+        datasetText: $('dataset-input').value,
+        paramsText: $('params-input').value,
+      });
+      payload = {algorithm, values: [], ...structured};
     }
+    activeRunController = new AbortController();
     setBusy(true); $('run-button').textContent = 'Building trace…';
-    run = await request('/api/run', payload); position = 0; resetPractice();
+    run = await request('/api/run', payload, {signal: activeRunController.signal}); position = 0; resetPractice();
     $('step-range').max = run.events.length - 1;
     $('trace-warning').hidden = !run.omitted_events;
     $('trace-warning').textContent = `Trace capped: ${run.omitted_events} intermediate events omitted. The final frame jumps to completion; all operation counts are still complete.`;
-  } catch (error) { clearRun(); showError('error',error.message); }
-  finally { $('run-button').textContent = 'Run experiment ↗'; setBusy(false); }
+  } catch (error) {
+    clearRun();
+    if (error?.name === 'AbortError') {
+      $('status').textContent = 'Run cancelled';
+      $('message').textContent = 'Trace generation cancelled by user.';
+      showError('error', 'Execution cancelled by user.');
+    } else {
+      $('status').textContent = 'Input or execution error';
+      showError('error', error.message);
+    }
+  } finally {
+    activeRunController = null;
+    $('run-button').textContent = 'Run experiment ↗';
+    setBusy(false);
+  }
+});
+if ($('cancel-run')) {
+  $('cancel-run').addEventListener('click', () => {
+    if (activeRunController) {
+      $('cancel-run').disabled = true;
+      $('status').textContent = 'Cancelling…';
+      activeRunController.abort();
+    }
+  });
+}
+$('graph-preset').addEventListener('change', () => {
+  const key = $('graph-preset').value;
+  const spec = catalog[$('algorithm').value];
+  const g = key === 'algorithm_default' ? (spec?.defaults?.graph || GRAPH_PRESETS.weighted_dag) : GRAPH_PRESETS[key];
+  $('graph-input').value = JSON.stringify(g, null, 2);
+  clearRun(); showError('error', '');
+  const isWeighted = (g.edges || []).some(e => (Array.isArray(e) && e.length >= 3) || (e && typeof e === 'object' && (e.weight !== undefined || e.label !== undefined)));
+  renderGraph($('graph-view'), {nodes: g.nodes || [], edges: g.edges || [], directed: Boolean(g.directed), weighted: isWeighted, positions: g.positions});
+});
+$('graph-input').addEventListener('input', () => {
+  clearRun(); showError('error', '');
+  try {
+    const g = validateStructuredInputs('graph', {graphText: $('graph-input').value}).graph;
+    const isWeighted = (g.edges || []).some(e => (Array.isArray(e) && e.length >= 3) || (e && typeof e === 'object' && (e.weight !== undefined || e.label !== undefined)));
+    renderGraph($('graph-view'), {nodes: g.nodes || [], edges: g.edges || [], directed: Boolean(g.directed), weighted: isWeighted, positions: g.positions});
+    $('message').textContent = 'Graph JSON updated. Run experiment to inspect.';
+  } catch {}
+});
+['text-input', 'pattern-input', 'dataset-input', 'params-input'].forEach(id => {
+  $(id).addEventListener('input', () => {
+    clearRun(); showError('error', '');
+    $('message').textContent = 'Input updated. Run experiment to inspect.';
+  });
 });
 $('algorithm').addEventListener('change', setupAlgorithm);
 $('category').addEventListener('change', filterAlgorithms);
@@ -410,7 +620,9 @@ document.querySelectorAll('#grid-tools button').forEach(button => {
 $('reset').addEventListener('click', () => { stop(); position = 0; render(); });
 $('previous').addEventListener('click', () => { stop(); position = Math.max(0,position-1); render(); });
 $('next').addEventListener('click', () => { stop(); advanceSingle(); });
-$('step-range').addEventListener('input', () => { stop(); position = Number($('step-range').value); render(); });
+const syncStepRange = () => { stop(); position = Number($('step-range').value); render(); };
+$('step-range').addEventListener('input', syncStepRange);
+$('step-range').addEventListener('change', syncStepRange);
 function start() {
   if (!run) return;
   stopDual();
@@ -492,6 +704,7 @@ async function initialize() {
     $('engine-label').textContent = 'Runs on your machine';
     $('engine-sub').textContent = 'Python · Local HTTP server';
     $('catalog-count').textContent = $('rail-count').textContent = Object.keys(catalog).length;
+    populateCategories();
     filterAlgorithms();
     populateDualSelects();
   }

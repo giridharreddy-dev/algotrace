@@ -326,6 +326,8 @@ def hill_climbing(r, grid: dict):
         best_h = cur_h
         candidates = list(_neighbors(grid, current))
         for nxt in candidates:
+            if nxt in closed:
+                continue
             nh = _manhattan(nxt, goal)
             ng = cur_g + _step_cost(cells, nxt)
             scores[nxt] = (ng, nh, nh)

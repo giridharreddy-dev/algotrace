@@ -120,3 +120,81 @@ test('prediction supports AI frontier cell selection and skips low-level AI comp
   assert.ok(pred.choices.includes('(1, 0)'));
   assert.equal(buildPrediction(traceAi, 2), null);
 });
+
+test('prediction supports graph, structure, and table visualizers', () => {
+  const graphTrace = {
+    category: 'graph_tsp',
+    events: [
+      {kind: 'start', sequence: 1, array: [], active: [], state: {nodes: ['A', 'B', 'C'], frontier_nodes: ['B', 'C']}},
+      {kind: 'visit', sequence: 2, array: [], active: [], message: 'Expand B next.', state: {nodes: ['A', 'B', 'C'], active_nodes: ['B'], frontier_nodes: ['C']}},
+    ],
+  };
+  const gPred = buildPrediction(graphTrace, 1);
+  assert.match(gPred.question, /vertex/);
+  assert.equal(gPred.answer, 'B');
+  assert.ok(gPred.choices.includes('B'));
+  assert.ok(gPred.choices.includes('C'));
+
+  const structTrace = {
+    category: 'list_stack_queue',
+    events: [
+      {kind: 'start', sequence: 1, array: [], active: [], state: {items: [10, 20, 30], active_indices: []}},
+      {kind: 'push', sequence: 2, array: [], active: [], message: 'Activate index 2.', state: {items: [10, 20, 30], active_indices: [2]}},
+    ],
+  };
+  const sPred = buildPrediction(structTrace, 1);
+  assert.match(sPred.question, /structure/);
+  assert.equal(sPred.answer, 'Index 2');
+  assert.ok(sPred.choices.includes('Index 2'));
+
+  const tableTrace = {
+    category: 'design',
+    events: [
+      {kind: 'start', sequence: 1, array: [], active: [], state: {headers: ['w=0', 'w=1'], rows: [[0, 0]], active_cells: []}},
+      {kind: 'dp', sequence: 2, array: [], active: [], message: 'Fill cell (0, 1).', state: {headers: ['w=0', 'w=1'], rows: [[0, 5]], active_cells: [[0, 1]]}},
+    ],
+  };
+  const tPred = buildPrediction(tableTrace, 1);
+  assert.match(tPred.question, /table cell/);
+  assert.equal(tPred.answer, 'Row 0 · w=1');
+  assert.ok(tPred.choices.includes('Row 0 · w=1'));
+  assert.ok(tPred.choices.includes('Row 0 · w=0'));
+});
+
+test('prediction resolves object node labels for trees, active edges, and 2-element structure pairs', () => {
+  const avlTrace = {
+    category: 'tree_heap',
+    events: [
+      {kind: 'start', sequence: 1, array: [], active: [], state: {nodes: [{id: 'n0', label: '10'}, {id: 'n1', label: '20'}], edges: [{u: 'n0', v: 'n1'}], active_nodes: [], active_edges: []}},
+      {kind: 'rotate', sequence: 2, array: [], active: [], message: 'LL rotation at 10.', state: {nodes: [{id: 'n0', label: '10'}, {id: 'n1', label: '20'}, {id: 'n2', label: '30'}], edges: [{u: 'n1', v: 'n0'}, {u: 'n1', v: 'n2'}], active_nodes: ['n1'], active_edges: [['n1', 'n0']]}},
+    ],
+  };
+  const avlPred = buildPrediction(avlTrace, 1);
+  assert.match(avlPred.question, /vertex/);
+  assert.equal(avlPred.answer, '20');
+  assert.ok(avlPred.choices.includes('20'));
+  assert.ok(!avlPred.choices.includes('n1'));
+
+  const mstTrace = {
+    category: 'graph_tsp',
+    events: [
+      {kind: 'start', sequence: 1, array: [], active: [], state: {nodes: ['A', 'B', 'C'], edges: [{u: 'A', v: 'B'}, {u: 'B', v: 'C'}], directed: false, active_edges: []}},
+      {kind: 'accept', sequence: 2, array: [], active: [], message: 'Select edge A-B.', state: {nodes: ['A', 'B', 'C'], edges: [{u: 'A', v: 'B'}, {u: 'B', v: 'C'}], directed: false, active_edges: [['A', 'B']]}},
+    ],
+  };
+  const edgePred = buildPrediction(mstTrace, 1);
+  assert.match(edgePred.question, /edge/);
+  assert.equal(edgePred.answer, 'A — B');
+  assert.ok(edgePred.choices.includes('B — C'));
+
+  const pairStructTrace = {
+    category: 'graph_tsp',
+    events: [
+      {kind: 'start', sequence: 1, array: [], active: [], state: {items: [0, 1, 2, 3], active_indices: []}},
+      {kind: 'union', sequence: 2, array: [], active: [], message: 'Union 0 and 2.', state: {items: [0, 1, 2, 3], active_indices: [0, 2]}},
+    ],
+  };
+  const pairPred = buildPrediction(pairStructTrace, 1);
+  assert.match(pairPred.question, /paired/);
+  assert.equal(pairPred.answer, 'Index 0 & Index 2');
+});

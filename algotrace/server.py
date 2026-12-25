@@ -6,16 +6,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .algorithms import CATALOG, compare_sorts, run_algorithm
+from .algorithms import CATALOG, CATEGORIES, MAX_BODY, compare_sorts, run_algorithm
 
 WEB = Path(__file__).with_name("web").resolve()
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/learning.mjs": ("learning.mjs", "text/javascript; charset=utf-8"),
+    "/renderers.mjs": ("renderers.mjs", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
-MAX_BODY = 8192
 REQUEST_TIMEOUT_SECONDS = 10
 CSP_POLICY = (
     "default-src 'self'; "
@@ -84,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/catalog":
             self._reply(200, {key: asdict(value) for key, value in CATALOG.items()}, send_body=send_body)
+        elif path == "/api/categories":
+            self._reply(200, [{"key": key, "label": label} for key, label in CATEGORIES], send_body=send_body)
         elif path in STATIC:
             filename, mime = STATIC[path]
             content = self._read_static(filename)
@@ -122,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not 0 < length <= MAX_BODY:
             self.close_connection = True
-            self._reply(413, {"error": "Request must contain 1–8192 bytes."})
+            self._reply(413, {"error": f"Request must contain 1–{MAX_BODY} bytes."})
             return
         try:
             raw_body = self.rfile.read(length)
@@ -139,6 +141,11 @@ class Handler(BaseHTTPRequestHandler):
                     payload.get("values"),
                     payload.get("target"),
                     grid=payload.get("grid"),
+                    graph=payload.get("graph"),
+                    text=payload.get("text"),
+                    pattern=payload.get("pattern"),
+                    dataset=payload.get("dataset"),
+                    params=payload.get("params"),
                 )
             else:
                 result = {"results": compare_sorts(payload.get("values"))}
@@ -150,6 +157,12 @@ class Handler(BaseHTTPRequestHandler):
             )
         except (TimeoutError, OSError):
             self.close_connection = True
+        except Exception as error:
+            self.close_connection = True
+            self._reply(
+                500,
+                {"error": f"Unexpected algorithm error ({type(error).__name__}). Try smaller or valid inputs."},
+            )
 
 
 def make_server(port=8765):

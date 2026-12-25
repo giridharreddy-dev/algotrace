@@ -45,17 +45,22 @@ class ServerTests(unittest.TestCase):
             self.assertIn(content_type, headers["Content-Type"])
             self.assertGreater(len(body), 100)
             self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        from algotrace.algorithms import CATALOG
+
         status, body, _ = self.fetch("/api/catalog")
         self.assertEqual(status, 200)
-        self.assertEqual(len(json.loads(body)), 36)
+        self.assertEqual(len(json.loads(body)), len(CATALOG))
 
     def test_run_and_compare_end_to_end(self):
+        from algotrace.algorithms import CATALOG
+
         status, body, _ = self.fetch("/api/run", {"algorithm": "merge", "values": [7, 1, -2]})
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["result"], [-2, 1, 7])
         status, body, _ = self.fetch("/api/compare", {"values": [7, 1, -2]})
         self.assertEqual(status, 200)
-        self.assertEqual(len(json.loads(body)["results"]), 14)
+        expected_sorts = sum(1 for spec in CATALOG.values() if spec.category == "sort" and spec.view == "array")
+        self.assertEqual(len(json.loads(body)["results"]), expected_sorts)
 
     def test_every_algorithm_through_http(self):
         for name, spec in CATALOG.items():
@@ -68,12 +73,15 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(payload["algorithm"], name)
 
     def test_parameter_validation_and_skipped_sort_through_http(self):
+        from algotrace.algorithms import CATALOG
+
         status, body, _ = self.fetch("/api/run", {"algorithm": "sliding_window", "values": [1, 2], "target": 3})
         self.assertEqual(status, 400)
         self.assertIn("Window size", json.loads(body)["error"])
         status, body, _ = self.fetch("/api/compare", {"values": [-1000000, 1000000]})
         self.assertEqual(status, 200)
-        self.assertEqual([row["algorithm"] for row in json.loads(body)["results"] if "skipped" in row], ["counting"])
+        expected_skipped = {key for key in ("counting", "pigeonhole") if key in CATALOG}
+        self.assertEqual({row["algorithm"] for row in json.loads(body)["results"] if "skipped" in row}, expected_skipped)
 
     def test_bad_requests(self):
         cases = [({"algorithm": "binary", "values": [3, 1], "target": 1}, "ascending"),
@@ -88,7 +96,9 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(status, 400)
 
     def test_limits_origin_and_host(self):
-        status, _, _ = self.fetch("/api/run", raw=b" " * 8193)
+        from algotrace.algorithms import MAX_BODY
+
+        status, _, _ = self.fetch("/api/run", raw=b" " * (MAX_BODY + 1))
         self.assertEqual(status, 413)
         status, _, _ = self.fetch("/api/run", {}, {"Content-Type": "text/plain"})
         self.assertEqual(status, 415)
@@ -163,9 +173,11 @@ class CommandLineTests(unittest.TestCase):
         )
 
     def test_version_flag(self):
+        from algotrace import __version__
+
         result = self.invoke("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("2.1.0", result.stdout)
+        self.assertIn(__version__, result.stdout)
 
     def test_search_cli(self):
         result = self.invoke("run", "binary", "--values", "1,3,5", "--target", "3")
@@ -173,9 +185,12 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["result"], 1)
 
     def test_compare_and_empty_cli(self):
+        from algotrace.algorithms import CATALOG
+
         result = self.invoke("run", "bubble", "--values", "", "--compare")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(json.loads(result.stdout)), 14)
+        expected_sorts = sum(1 for spec in CATALOG.values() if spec.category == "sort" and spec.view == "array")
+        self.assertEqual(len(json.loads(result.stdout)), expected_sorts)
 
     def test_invalid_cli(self):
         result = self.invoke("run", "binary", "--values", "4,2", "--target", "2")
@@ -183,16 +198,20 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("ascending", result.stderr)
 
     def test_listing_cli_and_array_parameter(self):
+        from algotrace.algorithms import CATALOG
+
         result = self.invoke("list", "--category", "search")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(result.stdout.strip().splitlines()), 8)
+        expected_searches = sum(1 for spec in CATALOG.values() if spec.category == "search")
+        self.assertEqual(len(result.stdout.strip().splitlines()), expected_searches)
         self.assertIn("fibonacci_search", result.stdout)
         result = self.invoke("run", "sliding_window", "--values", "1,2,3,4", "--target", "2")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["result"], {"sum": 7, "start": 2, "end": 3})
         result = self.invoke("list", "--category", "ai")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(result.stdout.strip().splitlines()), 4)
+        expected_ai = sum(1 for spec in CATALOG.values() if spec.category == "ai")
+        self.assertEqual(len(result.stdout.strip().splitlines()), expected_ai)
         self.assertIn("a_star", result.stdout)
         result = self.invoke("run", "a_star", "--grid", "weighted")
         self.assertEqual(result.returncode, 0, result.stderr)

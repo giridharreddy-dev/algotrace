@@ -8,12 +8,13 @@ from algotrace.algorithms import CATALOG, RUNNERS, compare_sorts, run_algorithm
 
 
 class ExpandedCatalogTests(unittest.TestCase):
-    def test_catalog_has_36_distinct_runners(self):
-        self.assertEqual(len(CATALOG), 36)
+    def test_catalog_has_distinct_runners(self):
+        self.assertGreaterEqual(len(CATALOG), 36)
         self.assertEqual(set(CATALOG), set(RUNNERS))
-        self.assertEqual(len({spec.title for spec in CATALOG.values()}), 36)
-        self.assertEqual({category: sum(spec.category == category for spec in CATALOG.values())
-            for category in ("search", "sort", "array", "ai")}, {"search": 8, "sort": 14, "array": 10, "ai": 4})
+        self.assertEqual(len({spec.title for spec in CATALOG.values()}), len(CATALOG))
+        baseline_minimums = {"search": 8, "sort": 14, "array": 10, "ai": 4}
+        for category, minimum in baseline_minimums.items():
+            self.assertGreaterEqual(sum(spec.category == category for spec in CATALOG.values()), minimum)
 
     def test_all_searches_exhaustive_small_sorted_arrays(self):
         cases = [list(case) for n in range(6) for case in itertools.combinations_with_replacement(range(-2, 3), n)]
@@ -49,7 +50,7 @@ class ExpandedCatalogTests(unittest.TestCase):
             if spec.category != "sort":
                 continue
             for values in cases:
-                if name == "counting" and values and max(values) - min(values) > 4095:
+                if name in ("counting", "pigeonhole") and values and max(values) - min(values) > 4095:
                     continue
                 with self.subTest(algorithm=name, values=values):
                     self.assertEqual(run_algorithm(name, values, trace_limit=2)["result"], sorted(values))
@@ -58,12 +59,15 @@ class ExpandedCatalogTests(unittest.TestCase):
         self.assertEqual(run_algorithm("counting", [-2048, 2047])["result"], [-2048, 2047])
         with self.assertRaisesRegex(ValueError, "4096"):
             run_algorithm("counting", [-2048, 2048])
+        expected_sorts = sum(1 for spec in CATALOG.values() if spec.category == "sort" and spec.view == "array")
         rows = compare_sorts([-1000000, 1000000])
-        self.assertEqual(len(rows), 14)
-        skipped = [row for row in rows if "skipped" in row]
-        self.assertEqual([row["algorithm"] for row in skipped], ["counting"])
+        self.assertEqual(len(rows), expected_sorts)
+        skipped = {row["algorithm"] for row in rows if "skipped" in row}
+        expected_skipped = {key for key in ("counting", "pigeonhole") if key in CATALOG}
+        self.assertEqual(skipped, expected_skipped)
         self.assertTrue(all(row["result"] == [-1000000, 1000000] for row in rows if "skipped" not in row))
-        self.assertEqual({row["algorithm"] for row in rows if row["family"] == "distribution"}, {"radix", "counting", "bucket"})
+        expected_dist = {key for key in ("radix", "counting", "bucket", "pigeonhole") if key in CATALOG}
+        self.assertEqual({row["algorithm"] for row in rows if row["family"] == "distribution"}, expected_dist)
 
     def test_array_transforms_against_references(self):
         rng = random.Random(42)
