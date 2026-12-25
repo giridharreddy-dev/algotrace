@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {resolve} from 'node:path';
 
+import {buildPrediction, gradePrediction} from '../algotrace/web/learning.mjs';
 import {
   CATEGORY_ORDER,
   buildCategoryCounts,
@@ -174,4 +178,169 @@ test('validateStructuredInputs enforces client bounds and JSON correctness', () 
   const ds = validateStructuredInputs('dataset', {datasetText: '[[1,2],[3,4]]', paramsText: '{"k":2}'});
   assert.equal(ds.dataset.length, 2);
   assert.equal(ds.params.k, 2);
+});
+
+function findPythonWithAlgotrace() {
+  const candidates = [
+    process.env.PYTHON,
+    resolve('.venv/Scripts/python.exe'),
+    resolve('.venv/bin/python'),
+    'python3',
+    'python',
+    'py',
+  ].filter(Boolean);
+  for (const cmd of candidates) {
+    if ((cmd.includes('/') || cmd.includes('\\')) && !existsSync(cmd)) continue;
+    const probe = spawnSync(cmd, ['-c', 'import algotrace.algorithms'], {encoding: 'utf8'});
+    if (probe.status === 0) return cmd;
+  }
+  return null;
+}
+
+const SVG_GEOM_ATTRS = ['viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'd'];
+
+test('all 401 catalog algorithms render cleanly across all 5 visualizers and prediction mode', () => {
+  const pythonCmd = findPythonWithAlgotrace();
+  assert.ok(pythonCmd, 'A Python interpreter with algotrace importable is required for catalog renderer tests.');
+
+  const script = `
+import json
+from algotrace.algorithms import CATALOG, run_algorithm
+
+for key, spec in CATALOG.items():
+    mode = "grid" if spec.category == "ai" and spec.input_mode == "array" else spec.input_mode
+    defaults = spec.defaults or {}
+    if mode == "array":
+        vals = list(defaults["values"]) if "values" in defaults else ([1, 2, 3, 4, 5] if spec.sorted_input else [4, 1, 3, 2, 5])
+    else:
+        vals = []
+    targ = spec.parameter_default if (spec.category == "search" or spec.parameter) else None
+    run = run_algorithm(key, values=vals, target=targ, trace_limit=500)
+    print(json.dumps({
+        "key": key,
+        "spec": {
+            "category": spec.category,
+            "view": spec.view,
+            "input_mode": spec.input_mode,
+            "defaults": defaults,
+        },
+        "run": run,
+    }, allow_nan=False))
+`.trim();
+
+  const proc = spawnSync(pythonCmd, ['-c', script], {
+    encoding: 'utf8',
+    maxBuffer: 128 * 1024 * 1024,
+  });
+  assert.equal(proc.status, 0, `Python catalog export failed: ${proc.stderr}`);
+
+  const lines = proc.stdout.trim().split(/\r?\n/).filter(Boolean);
+  assert.equal(lines.length, 401, `Expected 401 algorithms, got ${lines.length}`);
+
+  const doc = makeFakeDoc();
+  const root = doc.createElement('div');
+  const viewCounts = {array: 0, grid: 0, graph: 0, table: 0, structure: 0};
+  let renderedEvents = 0;
+  let predictionChecks = 0;
+
+  for (const line of lines) {
+    const {key, spec, run} = JSON.parse(line);
+    const inputMode = spec.category === 'ai' && (spec.input_mode || 'array') === 'array' ? 'grid' : (spec.input_mode || 'array');
+    const view = spec.category === 'ai' && (spec.view || 'array') === 'array' ? 'grid' : (spec.view || 'array');
+    assert.ok(view in viewCounts, `${key} has unknown effective view ${view}`);
+    viewCounts[view] += 1;
+
+    if (inputMode === 'graph' && spec.defaults?.graph) {
+      validateStructuredInputs('graph', {graphText: JSON.stringify(spec.defaults.graph)});
+    } else if (inputMode === 'text_pair') {
+      validateStructuredInputs('text_pair', {text: spec.defaults?.text ?? '', pattern: spec.defaults?.pattern ?? ''});
+    } else if (inputMode === 'dataset') {
+      validateStructuredInputs('dataset', {
+        datasetText: JSON.stringify(spec.defaults?.dataset ?? []),
+        paramsText: JSON.stringify(spec.defaults?.params ?? {}),
+      });
+    } else if (inputMode === 'params') {
+      validateStructuredInputs('params', {paramsText: JSON.stringify(spec.defaults?.params ?? {})});
+    }
+
+    assert.ok(Array.isArray(run.events) && run.events.length >= 2, `${key} emitted fewer than 2 events`);
+    for (let idx = 0; idx < run.events.length; idx++) {
+      const ev = run.events[idx];
+      renderedEvents += 1;
+
+      if (view === 'graph') {
+        renderGraph(root, ev.state, doc);
+        assert.ok(root.children.length > 0, `${key}[${idx}] renderGraph produced empty output`);
+        for (const node of root.findAll(() => true)) {
+          for (const attr of SVG_GEOM_ATTRS) {
+            if (node.attributes[attr] !== undefined) {
+              assert.doesNotMatch(
+                node.attributes[attr],
+                /\b(?:NaN|undefined|Infinity)\b/,
+                `${key}[${idx}] invalid SVG ${attr}=${node.attributes[attr]}`,
+              );
+            }
+          }
+        }
+      } else if (view === 'table') {
+        renderTable(root, ev.state, doc);
+        assert.ok(root.children.length > 0, `${key}[${idx}] renderTable produced empty output`);
+        const tds = root.findAll(n => n.tagName === 'td');
+        for (const td of tds) {
+          assert.notEqual(td.textContent, 'NaN', `${key}[${idx}] emitted raw NaN cell`);
+          assert.notEqual(td.textContent, 'undefined', `${key}[${idx}] emitted undefined cell`);
+        }
+      } else if (view === 'structure') {
+        renderStructure(root, ev.state, doc);
+        assert.ok(root.children.length > 0, `${key}[${idx}] renderStructure produced empty output`);
+        for (const node of root.findAll(() => true)) {
+          if (node.style.width !== undefined) {
+            assert.doesNotMatch(String(node.style.width), /\b(?:NaN|undefined|Infinity)\b/, `${key}[${idx}] bad width ${node.style.width}`);
+          }
+          for (const attr of SVG_GEOM_ATTRS) {
+            if (node.attributes[attr] !== undefined) {
+              assert.doesNotMatch(
+                node.attributes[attr],
+                /\b(?:NaN|undefined|Infinity)\b/,
+                `${key}[${idx}] invalid structure SVG ${attr}=${node.attributes[attr]}`,
+              );
+            }
+          }
+        }
+      } else if (view === 'grid') {
+        assert.ok(run.grid && run.grid.rows > 0 && run.grid.cols > 0, `${key} invalid grid dimensions`);
+        const [sr, sc] = run.grid.start;
+        const [gr, gc] = run.grid.goal;
+        assert.ok(sr >= 0 && sr < run.grid.rows && sc >= 0 && sc < run.grid.cols, `${key} invalid start`);
+        assert.ok(gr >= 0 && gr < run.grid.rows && gc >= 0 && gc < run.grid.cols, `${key} invalid goal`);
+      } else {
+        assert.ok(Array.isArray(ev.array), `${key}[${idx}] array view missing array`);
+        const min = ev.array.length ? Math.min(...ev.array) : 0;
+        const span = ev.array.length ? (Math.max(...ev.array) - min || 1) : 1;
+        for (const v of ev.array) {
+          assert.ok(Number.isFinite(v), `${key}[${idx}] non-finite bar value ${v}`);
+          const pct = 22 + 78 * (v - min) / span;
+          assert.ok(Number.isFinite(pct) && pct >= 22 && pct <= 100, `${key}[${idx}] invalid bar height ${pct}`);
+        }
+      }
+
+      if (idx > 0) {
+        const pred = buildPrediction(run, idx);
+        if (pred) {
+          predictionChecks += 1;
+          assert.ok(Array.isArray(pred.choices) && pred.choices.length >= 2, `${key}[${idx}] prediction choices < 2`);
+          assert.equal(new Set(pred.choices).size, pred.choices.length, `${key}[${idx}] duplicate prediction choices`);
+          assert.ok(pred.choices.includes(pred.answer), `${key}[${idx}] answer ${pred.answer} missing from choices`);
+          const graded = gradePrediction(pred, pred.answer);
+          assert.equal(graded.correct, true, `${key}[${idx}] grading correct answer failed`);
+        }
+      }
+    }
+  }
+
+  for (const [view, count] of Object.entries(viewCounts)) {
+    assert.ok(count > 0, `Expected at least one algorithm for view ${view}`);
+  }
+  assert.ok(renderedEvents > 4000, `Expected >4000 rendered events across catalog, got ${renderedEvents}`);
+  assert.ok(predictionChecks > 100, `Expected >100 generated prediction prompts, got ${predictionChecks}`);
 });
