@@ -1,5 +1,18 @@
 # Changes
 
+## 2.3.1 — 30 December 2026
+
+### Fixed & Root-Caused Local Runner / Packaging Edge Cases
+- **Standalone script imports (`scripts/generate_docs.py`, `scripts/benchmark_release.py`):**
+  - *Error observed in `v2.3.0`:* Running `python scripts/generate_docs.py --check` or `python scripts/benchmark_release.py` directly from a clean shell without `pip install -e .` or `PYTHONPATH=.` failed with `ModuleNotFoundError: No module named 'algotrace'` because Python places `scripts/` rather than the repository root on `sys.path`.
+  - *Earlier workaround:* Initial `v2.3.0` local checks passed only after manually setting `PYTHONPATH=.` (and CI passed because `pip install -e ".[dev]"` installed `algotrace` into `site-packages`).
+  - *Fix:* Both scripts now insert the repository root (`Path(__file__).resolve().parent.parent`) onto `sys.path` automatically via a clean import helper (and `benchmark_release.py` resolves `docs/benchmark_summary.json` relative to `ROOT`), guarded by a new regression test `test_generate_docs_runs_without_pythonpath` in `tests/test_core_contract.py` that executes with `PYTHONPATH` stripped and `cwd` outside the repo.
+- **Local test fallback clarity (`Run-Tests.bat`, `README.md`):**
+  - *Error observed in `v2.3.0`:* Running `python -m unittest discover -s tests -v` on a machine without global `pytest` passed `132` stdlib unittest cases, then failed at collection with `ModuleNotFoundError: No module named 'pytest'` on `tests/test_sec_net_cs.py` and `tests/test_trees_graphs.py` (which use `@pytest.fixture`, `@pytest.mark.parametrize`, `pytest.raises`, and `pytest.approx`).
+  - *Earlier workaround:* GitHub Actions (`CI`) passed because `pip install -e ".[dev]"` installs `pytest`, while local fallback `unittest` failed on those two `pytest`-only files.
+  - *Fix:* Updated `Run-Tests.bat` to auto-detect `.venv\Scripts\python.exe` when present, print an explicit notice with `.venv` setup instructions when `pytest` is missing, and execute the stdlib `unittest` modules cleanly instead of crashing on `import pytest` files. Updated `README.md` and `docs/VERIFICATION.md` with local `.venv` instructions and full test-scope transparency.
+- **Version synchronization:** Updated package/UI metadata to `2.3.1` across `algotrace/__init__.py`, `pyproject.toml`, `package.json`, `package-lock.json`, and `algotrace/web/index.html`.
+
 ## 2.3.0 — 25 December 2026
 
 - **401-Algorithm Multi-Domain Expansion (`13` Categories):** Expanded from 36 baseline entries to 401 deterministic traced algorithms by adding `dsa_linear.py` (65), `trees_graphs.py` (80), `design_techniques.py` (59), `ai_suite.py` (35), `ml_suite.py` (42), and `sec_net_cs.py` (84) while preserving all 36 legacy baseline runners and pure Python stdlib (`>= 3.10`) compatibility.

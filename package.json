@@ -1,6 +1,6 @@
 {
   "name":"algotrace-browser-edition",
-  "version":"2.3.0",
+  "version":"2.3.1",
   "private":true,
   "type":"module",
   "scripts":{"build":"node browser/build-pages.mjs","test":"node --test tests/test_learning.mjs tests/test_renderers.mjs"},

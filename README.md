@@ -35,12 +35,18 @@ npm run build
 ## Tests & CI
 
 ```powershell
+# Recommended full dev setup (includes pytest + ruff):
+python -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+
 python scripts/generate_docs.py --check
-ruff check .
-pytest -v
+.venv\Scripts\ruff check .
+.venv\Scripts\pytest -v
 npm test
 node scripts/verify_pyodide.mjs
 ```
+
+Note: `tests/test_sec_net_cs.py` and `tests/test_trees_graphs.py` require `pytest` (installed via `.[dev]`). Without `pytest` installed globally, `Run-Tests.bat` warns and runs only the stdlib `unittest`-compatible suites.
 
 CI verifies Python `3.10` and `3.12` (`ruff`, doc sync, full `pytest` suite), JavaScript syntax checks, `npm test`, `npm run build`, and `401`-algorithm Pyodide WebAssembly execution on `main`.
 

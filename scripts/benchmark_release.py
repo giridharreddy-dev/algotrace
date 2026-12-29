@@ -6,22 +6,22 @@ from __future__ import annotations
 
 import json
 import random
+import sys
 import time
 import tracemalloc
 from pathlib import Path
 
-from algotrace.algorithms import CATALOG, run_algorithm
-from algotrace.core import (
-    MAX_DATASET_ROWS,
-    MAX_GRAPH_EDGES,
-    MAX_GRAPH_NODES,
-    MAX_ITEMS,
-    MAX_TEXT_LEN,
-    MAX_TRACE_LIMIT,
-)
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _ensure_root() -> None:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
 
 
 def build_max_graph(directed: bool = True) -> dict:
+    _ensure_root()
+    from algotrace.core import MAX_GRAPH_EDGES, MAX_GRAPH_NODES
     nodes = [f"N{i}" for i in range(MAX_GRAPH_NODES)]
     edges = []
     # Ring backbone plus dense deterministic chords up to MAX_GRAPH_EDGES=64
@@ -46,6 +46,9 @@ def build_max_graph(directed: bool = True) -> dict:
 
 
 def build_max_dataset() -> list[list[float]]:
+    _ensure_root()
+    from algotrace.core import MAX_DATASET_ROWS
+
     rng = random.Random(2026)
     return [[round(rng.uniform(-5.0, 5.0), 3) for _ in range(11)] + [i % 2] for i in range(MAX_DATASET_ROWS)]
 
@@ -60,6 +63,15 @@ def build_max_grid() -> dict:
 
 
 def main() -> int:
+    _ensure_root()
+    from algotrace.algorithms import CATALOG, run_algorithm
+    from algotrace.core import (
+        MAX_DATASET_ROWS,
+        MAX_ITEMS,
+        MAX_TEXT_LEN,
+        MAX_TRACE_LIMIT,
+    )
+
     rng = random.Random(77)
     max_unsorted = [rng.randint(-500, 500) for _ in range(MAX_ITEMS)]
     max_sorted = sorted(max_unsorted)
@@ -159,7 +171,7 @@ def main() -> int:
         "top_peak_kb": heaviest_mem,
         "top_payload_kb": heaviest_json,
     }
-    out_path = Path("docs/benchmark_summary.json")
+    out_path = ROOT / "docs" / "benchmark_summary.json"
     out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Benchmarked {len(results)} algorithms: ok={summary['ok']}, non_ok={len(failures)}")
     print("Top 10 slowest (ms):", [(r["key"], r["elapsed_ms"], r["peak_kb"], r["payload_kb"]) for r in slowest[:10]])

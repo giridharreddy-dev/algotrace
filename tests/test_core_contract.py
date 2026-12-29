@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -177,6 +180,20 @@ class CoreContractTests(unittest.TestCase):
         for key, spec in CATALOG.items():
             self.assertIn(f"`{key}`", docs_text, f"{key} identifier missing from docs/ALGORITHMS.md")
             self.assertIn(spec.title, docs_text, f"{spec.title!r} title missing from docs/ALGORITHMS.md")
+
+    def test_generate_docs_runs_without_pythonpath(self):
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "generate_docs.py"), "--check"],
+            cwd=ROOT.parent,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("synchronized", proc.stdout)
 
 
 if __name__ == "__main__":

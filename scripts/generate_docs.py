@@ -7,15 +7,23 @@ educational disclaimers, and pseudocode synchronized across the catalog.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
-
-from algotrace.algorithms import CATALOG, CATEGORIES
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "docs" / "ALGORITHMS.md"
 
 
+def _load_catalog():
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from algotrace.algorithms import CATALOG, CATEGORIES
+
+    return CATALOG, CATEGORIES
+
+
 def render_catalog_markdown() -> str:
+    CATALOG, CATEGORIES = _load_catalog()
     total = len(CATALOG)
     lines: list[str] = [
         "# Algorithms",
@@ -76,6 +84,7 @@ def render_catalog_markdown() -> str:
 
 
 def main() -> int:
+    CATALOG, _ = _load_catalog()
     parser = argparse.ArgumentParser(description="Generate or verify docs/ALGORITHMS.md.")
     parser.add_argument("--check", action="store_true", help="Exit non-zero if docs/ALGORITHMS.md is out of date.")
     args = parser.parse_args()
